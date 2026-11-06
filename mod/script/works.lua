@@ -165,7 +165,35 @@ end
 -- Somewhere an offshore pump would actually go, nearest first. The ghost probe is
 -- there because can_place_entity answers for the snapped position rather than the
 -- one it was asked about, and a pump sits on half tiles.
-function Works.pump_spots(body, centre, radius, limit)
+local DIRECTION_NAMES = {[0] = "north", [4] = "east", [8] = "south", [12] = "west"}
+
+-- A veto for pump_spots: true only where every piece of the blueprint fits when
+-- its anchor entity goes on the spot. Parsing the string once here keeps the
+-- search cheap however many shores it has to try. With no usable blueprint there
+-- is nothing to veto on, and the pump alone decides as before.
+function Works.blueprint_fits(body, blueprint, align)
+  if not blueprint then return nil end
+  local layout = Hands.blueprint_layout(blueprint)
+  if not layout then return nil end
+  return function(position, direction)
+    local planned = Hands.plan_stamp(body, {
+      entities = layout, entity = align or "offshore-pump",
+      x = position.x, y = position.y, direction = DIRECTION_NAMES[direction],
+    })
+    return planned ~= nil
+  end
+end
+
+local PUMP_DIRECTIONS =
+{
+  defines.direction.north, defines.direction.east,
+  defines.direction.south, defines.direction.west,
+}
+
+-- `accept(position, direction)` lets the caller veto a spot the pump alone would
+-- have taken -- the whole layout built around the pump has to fit too, and only
+-- the caller knows what that layout is.
+function Works.pump_spots(body, centre, radius, limit, accept)
   local surface, force = body.surface, body.force
   radius = math.min(radius or 64, 160)
   limit = limit or 8
@@ -174,8 +202,7 @@ function Works.pump_spots(body, centre, radius, limit)
     for x = centre.x - ring, centre.x + ring do
       for y = centre.y - ring, centre.y + ring do
         if math.abs(x - centre.x) == ring or math.abs(y - centre.y) == ring then
-          for _, direction in pairs({defines.direction.north, defines.direction.east,
-                                     defines.direction.south, defines.direction.west}) do
+          for _, direction in ipairs(PUMP_DIRECTIONS) do
             if #spots < limit and surface.can_place_entity
             {
               name = "offshore-pump", position = {x = x, y = y}, direction = direction,
@@ -187,12 +214,11 @@ function Works.pump_spots(body, centre, radius, limit)
                 position = {x = x, y = y}, direction = direction, force = force,
               }
               if probe then
-                spots[#spots + 1] =
-                {
-                  position = {x = probe.position.x, y = probe.position.y},
-                  direction = direction,
-                }
+                local snapped = {x = probe.position.x, y = probe.position.y}
                 probe.destroy()
+                if not accept or accept(snapped, direction) then
+                  spots[#spots + 1] = {position = snapped, direction = direction}
+                end
               end
             end
           end

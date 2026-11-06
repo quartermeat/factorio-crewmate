@@ -34,11 +34,30 @@ local function crew()
   return storage.crew
 end
 
-function Senses.remember_chat(player_name, message)
+function Senses.remember_chat(player_name, message, from_player)
   local state = crew()
   state.chat = state.chat or {}
-  table.insert(state.chat, {tick = game.tick, who = player_name, message = message})
+  state.chat_sequence = (state.chat_sequence or 0) + 1
+  local entry = {seq = state.chat_sequence, tick = game.tick, who = player_name, message = message}
+  table.insert(state.chat, entry)
   while #state.chat > CHAT_HISTORY do table.remove(state.chat, 1) end
+  if from_player then
+    state.chat_recent = state.chat_recent or {}
+    table.insert(state.chat_recent, entry)
+    while #state.chat_recent > CHAT_HISTORY do table.remove(state.chat_recent, 1) end
+  end
+  return entry
+end
+
+-- Independent of hear's drain. A slow model can resume from its last sequence,
+-- while both readers see at most the most recent fifty lines.
+function Senses.chat_after(sequence)
+  local state = crew()
+  local recent = {}
+  for _, entry in ipairs(state.chat_recent or {}) do
+    if entry.seq > (sequence or 0) then recent[#recent + 1] = entry end
+  end
+  return {tick = game.tick, sequence = state.chat_sequence or 0, heard = recent}
 end
 
 -- Chat is drained rather than read: each call returns what has been said since
@@ -236,7 +255,14 @@ end
 
 script.on_event(defines.events.on_console_chat, function(event)
   local player = event.player_index and game.get_player(event.player_index)
-  Senses.remember_chat(player and player.name or "server", event.message)
+  -- Keep hear's server-message behavior; only actual player chat reaches the
+  -- local model. game.print (Crew's own voice) has no player.
+  local entry = Senses.remember_chat(player and player.name or "server", event.message, player ~= nil)
+  -- The mod answers a plain-chat summon itself (see api.lua). A line it handled
+  -- is marked, so the bridge does not act on it a second time.
+  if player and Senses.chat_hook and Senses.chat_hook(player, event.message) then
+    entry.handled = true
+  end
 end)
 
 return Senses

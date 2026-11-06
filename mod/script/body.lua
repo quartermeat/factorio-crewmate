@@ -3,6 +3,7 @@
 -- its intentions arrive over RCON instead of from a keyboard.
 
 local Body = {}
+local Voice = require("script.voice")
 
 -- Not named after any model: this is a scripted crewmate that runs directives on
 -- its own, and an operator -- a person, or a model asked for help -- is the
@@ -12,6 +13,15 @@ local COLOR = {r = 0.85, g = 0.55, b = 0.30}
 local ARRIVAL = 1.5      -- tiles; close enough to call it arrived
 local FOLLOW_GAP = 4     -- tiles; how far behind a player it trails
 local STUCK_TICKS = 90   -- no progress for this long means try another way
+local SIDESTEPS_BEFORE_SAYING = 4  -- shuffles to try quietly before asking for help
+local REAL_PROGRESS = 0.5          -- tiles closer to the goal that count as getting somewhere
+
+-- Things standing in a tile that a character cannot simply walk through. Ore,
+-- dropped items and corpses are on the ground, not in the way.
+local PASSABLE = {resource = true, ["item-entity"] = true, corpse = true,
+  ["character-corpse"] = true, ["entity-ghost"] = true, ["tile-ghost"] = true,
+  ["flying-text"] = true, ["highlight-box"] = true, particle = true,
+  explosion = true, smoke = true, ["smoke-with-trigger"] = true}
 local RESPAWN_DELAY = 60 * 10
 
 local function crew()
@@ -47,9 +57,8 @@ end
 -- a rename: changing the constant does nothing to one already sitting in a save.
 -- Redrawing it on load is what actually renames him.
 -- One place that knows how the agent's voice looks in chat.
-function Body.say(message)
-  game.print(string.format("[color=%f,%f,%f][%s][/color] %s",
-    COLOR.r, COLOR.g, COLOR.b, NAME, message))
+function Body.say(message, kind, key)
+  return Voice.say(message, kind, key)
 end
 
 function Body.relabel()
@@ -70,6 +79,8 @@ function Body.spawn(surface, position, force)
   state.goal = nil
   state.follow = nil
   state.stuck_since = nil
+  state.closest_gap = nil
+  state.sidesteps = nil
   state.last_position = body.position
   label(body)
   return body
@@ -100,7 +111,18 @@ function Body.walk_to(position)
 
   local goal = {x = position.x, y = position.y}
   local same_goal = state.goal and state.goal.x == goal.x and state.goal.y == goal.y
-  if same_goal and (state.path or state.path_request) then
+  -- A path that is not working is worse than no path: the body follows it into
+  -- the same tree over and over because the route still looks valid. Once
+  -- sidestepping has failed a few times, throw the route away and ask again
+  -- from where the body actually is, which is the one thing that can produce a
+  -- different answer.
+  local repath = (state.sidesteps or 0) >= SIDESTEPS_BEFORE_SAYING
+  if repath then
+    state.path = nil
+    state.path_step = nil
+    state.sidesteps = 0
+  end
+  if same_goal and not repath and (state.path or state.path_request) then
     return -- already heading there, with a path or one on the way
   end
   -- A failed request must not turn into one request per tick; walking carries on
@@ -113,13 +135,18 @@ function Body.walk_to(position)
   state.follow = nil
   if not same_goal then
     state.stuck_since = nil
+  state.closest_gap = nil
+  state.sidesteps = nil
     state.path = nil
     state.path_step = nil
   end
   state.path_asked = game.tick
   state.path_request = body.surface.request_path
   {
-    bounding_box = {{-0.2, -0.2}, {0.2, 0.2}},
+    -- The body's real footprint, not a guess at it. A box narrower than the
+    -- character makes the pathfinder route through gaps it cannot actually fit
+    -- through, and the walk ends pinned in the gap.
+    bounding_box = prototypes.entity["character"].collision_box,
     collision_mask = prototypes.entity["character"].collision_mask,
     start = body.position,
     goal = goal,
@@ -127,8 +154,13 @@ function Body.walk_to(position)
     -- Generous: a shoreline goal is often a tile the character cannot stand on,
     -- and a path that ends near it is exactly as useful.
     radius = 6,
-    pathfind_flags = {cache = false, prefer_straight_paths = true, low_priority = false},
-    path_resolution_modifier = -1,
+    -- Straight-line preference draws routes through whatever happens to be in
+    -- the way, which in a forest is trees. Resolution is the bigger one: a
+    -- negative modifier coarsens the grid below one tile per cell, and the gaps
+    -- between trees are a tile wide, so a coarse grid cannot see the way
+    -- through at all and reports open ground where a thicket is.
+    pathfind_flags = {cache = false, prefer_straight_paths = false, low_priority = false},
+    path_resolution_modifier = 0,
   }
 end
 
@@ -137,7 +169,11 @@ script.on_event(defines.events.on_script_path_request_finished, function(event)
   if state.path_request ~= event.id then return end
   state.path_request = nil
   if event.try_again_later then
-    state.path = nil -- the tick handler falls back to steering straight at it
+    -- Steering straight at the goal is the fallback, and it is the one that
+    -- walks into things. Clear the throttle so the next tick asks again rather
+    -- than steering blind for the full retry window.
+    state.path = nil
+    state.path_asked = nil
     return
   end
   state.path = event.path
@@ -149,6 +185,15 @@ function Body.follow(player)
   state.follow = player and player.index or nil
   state.goal = nil
   state.stuck_since = nil
+  state.closest_gap = nil
+  state.sidesteps = nil
+end
+
+-- Whether it already has somewhere to be. Used to tell "idle" apart from
+-- "walking somewhere on its own", which look identical from outside.
+function Body.busy()
+  local state = crew()
+  return state.goal ~= nil or state.follow ~= nil
 end
 
 function Body.halt()
@@ -220,6 +265,31 @@ local function target_of(state)
   return nil
 end
 
+local function describe(entity)
+  if entity.type == "tree" then return "a tree" end
+  if entity.type == "simple-entity" then return "a rock" end
+  return entity.name
+end
+
+-- What is immediately in front, so a person watching can deal with it instead
+-- of guessing why the body is shuffling on the spot.
+local function blocker(body, target)
+  local dx, dy = target.x - body.position.x, target.y - body.position.y
+  local length = math.sqrt(dx * dx + dy * dy)
+  if length == 0 then return nil end
+  local ahead = {x = body.position.x + dx / length * 1.2, y = body.position.y + dy / length * 1.2}
+  local found = body.surface.find_entities_filtered
+  {
+    area = {{ahead.x - 0.7, ahead.y - 0.7}, {ahead.x + 0.7, ahead.y + 0.7}},
+  }
+  for _, entity in ipairs(found) do
+    if entity.valid and entity ~= body and entity.type ~= "character" and not PASSABLE[entity.type] then
+      return entity
+    end
+  end
+  return nil
+end
+
 local function step(state, body)
   local target, gap, surface = target_of(state)
   if target and state.goal and target == state.goal then
@@ -245,21 +315,53 @@ local function step(state, body)
     state.path = nil
     state.path_step = nil
     state.stuck_since = nil
+    state.closest_gap = nil
+    state.sidesteps = nil
     return
   end
 
   local direction = heading(body.position, target)
+
+  -- Progress is getting closer to where it is going, not merely moving. A body
+  -- pinned against a tree shuffles constantly and arrives never, so measuring
+  -- movement would call that progress and never notice anything was wrong.
+  local gap_now = distance(body.position, target)
+  if state.closest_gap == nil or gap_now < state.closest_gap - REAL_PROGRESS then
+    state.closest_gap = gap_now
+    if (state.sidesteps or 0) > 0 then
+      state.sidesteps = 0
+      Voice.forget("stuck")
+    end
+  end
+
   -- Sidestep when pinned against something: rotate the heading rather than
-  -- grinding into the obstacle forever.
+  -- grinding into the obstacle forever. Sidestepping usually works, so the
+  -- first few tries stay quiet; what is not worth doing quietly is shuffling
+  -- against the same tree while somebody watches and wonders whether the mod
+  -- has hung. After a few failures, say what is in the way so it can be cleared.
   if state.stuck_since and game.tick - state.stuck_since > STUCK_TICKS then
     direction = (direction + 2) % 16
     state.stuck_since = game.tick
+    state.sidesteps = (state.sidesteps or 0) + 1
+    if state.sidesteps == SIDESTEPS_BEFORE_SAYING then
+      local obstruction = blocker(body, target)
+      if obstruction then
+        Body.say(string.format("stuck on %s at %.0f,%.0f -- %.0f tiles short. Clearing it would help.",
+          describe(obstruction), obstruction.position.x, obstruction.position.y, gap_now),
+          "stuck", "stuck")
+      else
+        Body.say(string.format("stuck at %.0f,%.0f and not getting closer -- %.0f tiles short.",
+          body.position.x, body.position.y, gap_now), "stuck", "stuck")
+      end
+    end
   end
   body.walking_state = {walking = true, direction = direction}
 
   if state.last_position and distance(body.position, state.last_position) < 0.05 then
     state.stuck_since = state.stuck_since or game.tick
   else
+    -- Moving again clears the pinned timer, but not the shuffle count: only
+    -- closing the distance above counts as actually getting somewhere.
     state.stuck_since = nil
   end
   state.last_position = {x = body.position.x, y = body.position.y}
@@ -297,15 +399,65 @@ function Body.showing()
   return crew().sign_text
 end
 
+-- A pin on the map, because the sign over its head only helps if you are
+-- already looking at it. Rendered text does not reach the minimap; a chart tag
+-- is the one thing that does, so the pin is moved by replacing it -- a tag's
+-- position cannot be reassigned.
+local PIN_MOVE = 6            -- tiles of drift before the pin is worth redrawing
+local PIN_EVERY = 30          -- half a second; a walking body does not outrun this
+local PIN_ICON = {type = "virtual", name = "signal-C"}
+
+local function drop_pin(state)
+  if state.pin and state.pin.valid then state.pin.destroy() end
+  state.pin = nil
+end
+
+function Body.pin(force_redraw)
+  local state = crew()
+  if state.pin_off then
+    drop_pin(state)
+    return
+  end
+  local body = Body.get()
+  if not body then
+    drop_pin(state)
+    return
+  end
+  local existing = state.pin
+  if existing and existing.valid and not force_redraw then
+    if existing.surface == body.surface
+      and distance(existing.position, body.position) < PIN_MOVE then
+      return
+    end
+  end
+  drop_pin(state)
+  -- No charted-ground check here on purpose: a tag can be placed on ground
+  -- nobody has explored, and that is exactly where a companion gets lost. An
+  -- earlier version guarded on is_chunk_charted and so refused to pin the body
+  -- in the one situation the pin exists for.
+  state.pin = body.force.add_chart_tag(body.surface,
+    {position = body.position, icon = PIN_ICON, text = NAME})
+end
+
+-- Whether the pin is wanted at all; returns the state it ended up in.
+function Body.pin_enabled(wanted)
+  local state = crew()
+  if wanted == nil then return not state.pin_off end
+  state.pin_off = not wanted or nil
+  Body.pin(true)
+  return not state.pin_off
+end
+
 script.on_event(defines.events.on_tick, function()
   local state = crew()
   local body = Body.get()
+  if game.tick % PIN_EVERY == 0 then Body.pin() end
   if body then
     step(state, body)
   elseif state.respawn_at and game.tick >= state.respawn_at then
     state.respawn_at = nil
     local body, err = Body.ensure()
-    game.print(body and ("[" .. NAME .. "] back on my feet.") or ("[" .. NAME .. "] cannot respawn: " .. err))
+    Body.say(body and "back on my feet." or ("cannot respawn: " .. err), body and "life" or "error")
   end
 end)
 
@@ -314,7 +466,7 @@ script.on_event(defines.events.on_entity_died, function(event)
   if state.body and event.entity == state.body then
     state.body = nil
     state.respawn_at = game.tick + RESPAWN_DELAY
-    game.print("[" .. NAME .. "] I died. Back in ten seconds.")
+    Body.say("I died. Back in ten seconds.", "life")
   end
 end, {{filter = "name", name = "character"}})
 

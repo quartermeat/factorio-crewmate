@@ -1,0 +1,47 @@
+{
+  "name": "build",
+  "title": "Make something and put it down",
+  "description": "Craft an item by hand if it is not already carried, then place it on the ground. The spot is chosen from the ground itself rather than written into the directive, so it works on a map nobody has seen yet. By default it goes next to where I am standing; with near=player it goes next to whoever asked.",
+  "parameters": {
+    "item": {
+      "default": "stone-furnace",
+      "description": "what to build, by its internal name"
+    },
+    "count": {
+      "default": 1,
+      "description": "how many to make and put down"
+    },
+    "reach": {
+      "default": 192,
+      "description": "how far to go looking for materials"
+    },
+    "near": {
+      "default": "body",
+      "description": "body: put it down where I am standing; player: put it down beside the player"
+    }
+  },
+  "steps": [
+    {
+      "do": "make",
+      "item": "$item",
+      "count": "$count",
+      "radius": "$reach",
+      "when": {
+        "carrying": {
+          "item": "$item",
+          "less_than": "$count"
+        }
+      }
+    },
+    {
+      "do": "say",
+      "message": "made it -- putting it down."
+    },
+    {
+      "do": "place",
+      "entity": "$item",
+      "count": "$count",
+      "near": "$near"
+    }
+  ]
+}

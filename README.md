@@ -43,6 +43,8 @@ tools, which is what Claude Code actually calls.
 
 ## Setup
 
+Requires Factorio 2.1 (tested against 2.1.24).
+
     python3 scripts/setup.py
 
 Links the mod into `~/.factorio/mods`, builds the bridge, and writes an RCON
@@ -54,16 +56,37 @@ password to `~/.config/crewmate/env`. It prints the one command you run yourself
 
 ### From inside the game
 
-`/crew` and `/crew` are the same command.
+**Crewmate does nothing by itself.** Summon it and it follows you and waits.
+It works only when you tell it to, and then it does the whole job, including
+collecting what the job needs. You direct it by typing ordinary chat -- *"come
+here"*, *"can you make me five furnaces"*, *"get the next research going"*,
+*"stop"* -- and everything it says back appears in that same chat:
+acknowledgements, what it is collecting, blocked reasons, finished, stopped.
+You never have to run a command.
 
-    /crew                  where it is and what it is doing
-    /crew come             spawn it if needed, and follow you
+The `/crew` commands below do exactly the same thing through exactly the same
+code. They are the fallback for when you would rather type one.
+
+    /crew come             summon it; it follows you. No class needed
+    /crew research         take the research you already queued: work out the science
+                           packs still needed, dig and smelt the materials, craft the
+                           packs, and carry them to the labs. Never touches your queue
+    /crew build <item> [n] gather what it takes, smelt what needs smelting, craft the
+                           rest, and put n of them down beside you
+    /crew stop             interrupt any of these; it stands still and waits
+    /crew status           where it is, what it is doing, whether auto is on
+    /crew aim              what technology its class would work towards, and why
+    /crew auto [on|off]    opt in to its class choosing research and chores by itself
     /crew take <item> [n]  hand it some of your items
     /crew give [item]      have it hand them back
     /crew do               list the directives it knows
     /crew do <directive>   carry one out
     /crew mine <ore> [n]   go and hand-mine some ore
-    /crew stop             stand still, drop the current directive
+
+`/crew build` and `/crew research` use only what it carries and what it can dig
+up and smelt itself. It never takes from a chest. If an input cannot be had by
+hand, or the recipe is still locked, it says exactly what is missing and stops.
+If nothing is queued for research, or there is no lab, it says so and waits.
 
 `/crew take` exists because Factorio has no way to put items into another
 character's inventory -- you cannot open one the way you open a chest. It moves
@@ -74,12 +97,58 @@ and the bridge -- already running alongside the server -- notices it, compiles t
 directive and sets it going. A loop, not a conversation.
 
 
-    bridge/crewmate serve -save ~/.factorio/saves/your-save.zip
+    bridge/crewmate serve     # a clean new world for this session
+    bridge/crewmate serve -save ~/.factorio/saves/your-save.zip  # explicitly resume
     bridge/crewmate stop      # stops that server and nothing else
 
 Then join from the game: Multiplayer → Connect to address → `127.0.0.1`. In game,
-`/crew come` puts a body next to you; `/crew` says where it is and what it thinks
-it is doing.
+say *"come here"* (or `/crew come`) and a body appears next to you, with no class
+to choose first; `/crew status` says where it is and what it is doing.
+
+### Chat is the interface
+
+While `crewmate serve` runs, the bridge reads player chat -- even when there is
+no body in the world yet -- asks a **brain** what the player meant, and itself
+makes the call that carries it out. Nobody types a command or a prefix.
+
+    bridge/crewmate serve                      # -brain ollama, the default
+    bridge/crewmate serve -brain claude        # the claude CLI, one-shot
+    bridge/crewmate serve -brain codex         # the codex CLI, one-shot
+
+All three brains get the same prompt -- what it carries, the research queue, the
+recipe names this game has unlocked -- and must answer with the same strict JSON:
+
+    {"intent":"none|come|research|build|stop","item":null,"count":null,"reply":"..."}
+
+The bridge treats that as data. The intent must be on that list; a build `item`
+must be a real recipe name; `count` is clamped to 1-100; any other field, any
+text around the object, or anything that does not parse is rejected and does
+nothing. The result goes through the same calls a typed `/crew` command makes.
+Free-form text from a brain reaches the game only as chat (`say`); nothing it
+writes is ever run. Only a player's own messages can cause any of this -- never
+Crew's own output -- and chat is handed to the brain as quoted, untrusted data.
+
+`claude` and `codex` run as one-shot CLI calls with no tools: `claude -p
+--tools ""` with slash commands and session saving off, and `codex exec` in its
+read-only sandbox, ephemeral, in an empty scratch directory. Neither is given the
+RCON password. `-brain-model` passes a model name through to them; `-chat-model`
+and `-chat-url` are for Ollama.
+
+**If the brain is unreachable** -- Ollama not started, a CLI missing or logged
+out, or it keeps answering with something that is not the contract -- Crew says
+so once in chat and falls back to a deterministic reading. Plain chat starting
+with "crew" still works with no model at all:
+
+    crew research        crew build <item> [count]        crew stop        crew come
+
+Use `-chat=false` to turn chat off. Previously queued directives keep running
+either way.
+
+Fresh worlds are the default for play tests. Each plain `serve` invocation
+creates a unique `world.zip` under `~/.local/share/factorio-crewmate/sessions/`
+and prints its full path. Previous worlds are kept; use `-save <path>` to resume
+one deliberately. Mod-watch reloads preserve the current world. There is no
+automatic timed reset during play.
 
 The server keeps its own write-data directory (`~/.local/share/factorio-crewmate`)
 because the graphical game holds an exclusive lock on `~/.factorio` while you
@@ -151,6 +220,7 @@ The verbs are `say`, `goto`, `stamp`, `build_ghosts`, `insert`, `place`,
 | `mine` | fetches that many more of something, or says why it cannot |
 | `make` | expands a recipe to raw materials and splices the digging into the plan |
 | `craft` | hand-crafts, waiting on the crafting queue |
+| `take` | collects machine output; omit `item` to collect a finished product of any kind |
 
 ### The starting materials
 
@@ -211,15 +281,26 @@ rather than letting you start a job that cannot finish.
 
 ## Personalities
 
+A personality is flavour and voice, and never a requirement. Summoning needs no
+class: `/crew come` or *"come here"* brings a body with none chosen, and every
+direction -- build, research, stop -- works the same with or without one. A class
+may still be named (`/crew come sparks scout`); a malformed choice is refused as
+a whole and changes nothing.
+
     /crew personality                 who it is, and who else it could be
     /crew personality sparks scout    the first one decides, the second fills in
-    /crew personality none            back to doing only what it is told
+    /crew personality none            no class
 
 A personality is a bias, not a brain: a data file naming a research path and the
-standing orders it keeps when nobody has asked for anything.
+standing orders it would keep if nobody had asked for anything.
 
-- **Sparks** wants the lights on: keeps coal in its pockets, volunteers the steam
-  block, pushes towards electric mining.
+**Those only happen in auto mode, which is off by default.** Until you say
+`/crew auto on`, a personality does not queue research, start a directive, fetch
+coal or wander after you; it waits to be told. With auto on, the paragraphs below
+describe what it does on its own, and `/crew auto off` ends it.
+
+- **Sparks** wants the lights on: keeps coal in its pockets, pushes towards
+  electric mining.
 - **Scout** wants to know what is out there: surveys, walks the edges of the map,
   pushes towards radar.
 
@@ -231,6 +312,17 @@ Research steering is honest about the early Space Age tree, which is mostly not
 research at all: *"steam-power unlocks by crafting 50 iron-plate, not by research
 -- that is the next step."* Knowing the next step is a job for somebody is the
 point of having an opinion about it.
+
+When that next step is crafting a lab, Sparks checks its ingredients first.
+Missing furnace products made from mineable materials become `smelt` jobs, one
+at a time, before it retries `make`. Already-carried plates count towards the
+target. Furnace collection also clears leftover products from the previous
+metal, so copper output cannot block the next iron batch. This preparation is
+part of pursuing a research goal; direct `/crew make` remains hand-crafting.
+The engine does not count an unattached character's hand-crafted output in
+production statistics. Crew records the requested products that actually arrive
+after its crafting queue finishes, allowing ordinary craft-based research
+triggers to fire without granting technologies directly.
 
 ### Deciding what to do next
 
@@ -355,14 +447,18 @@ too, but this mod has no data stage, so that rarely comes up.
   bigger than the order.
 - **v0.12 — manners.** An audit log of every action, per-player permissions, and an
   undo that actually works.
+- **v0.15 — directed.** *Done, ahead of the above.* It waits for you. Ordinary
+  chat drives it through a swappable brain (ollama, claude or codex); build and
+  research jobs collect what they need by the fair-play rules.
 
 ## Testing
 
     cd bridge && go test ./...                              # fast, no game needed
     CREWMATE_INTEGRATION=1 go test -run Integration -v       # generates a map, hosts it, drives the body
 
-The integration test needs a Factorio install and takes about seven seconds. It
-runs against a throwaway map in a temp directory and never touches `~/.factorio`.
+The integration test needs a Factorio install. It runs against a throwaway map
+with only the base game and Crewmate enabled in a temp directory and never
+touches `~/.factorio`.
 
 ## Gotchas worth knowing
 

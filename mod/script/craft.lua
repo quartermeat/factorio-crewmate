@@ -20,16 +20,22 @@ Craft.MINEABLE =
 }
 
 -- Only what a pair of hands can make. Which categories those are is not a guess:
--- the character prototype says so, and in Space Age the answer is wider than
--- "crafting" -- a transport belt is category "pressing" and hands can still make
--- one.
+-- the character prototype says so. Recipes can list several categories, and
+-- any category the character supports makes the recipe hand-craftable.
 local function hand_categories()
   local character = prototypes.entity["character"]
   return (character and character.crafting_categories) or {crafting = true}
 end
 
+local function has_category(recipe, categories)
+  for _, category in ipairs(recipe.categories) do
+    if categories[category] then return true end
+  end
+  return false
+end
+
 local function by_hand(recipe)
-  return recipe.enabled and not recipe.hidden and hand_categories()[recipe.category] ~= nil
+  return recipe.enabled and not recipe.hidden and has_category(recipe, hand_categories())
 end
 
 local function hand_recipe(force, item)
@@ -87,11 +93,79 @@ local function expand(force, stock, item, count, raw, blocked, depth)
   end
 end
 
+-- What a furnace can make, asked the same way hands are asked: the prototype
+-- says which categories it handles, so this does not hardcode "smelting" and
+-- keeps working when a mod adds another kind of oven.
+local function furnace_categories(furnace)
+  local prototype = prototypes.entity[furnace or "stone-furnace"]
+  return (prototype and prototype.crafting_categories) or {smelting = true}
+end
+
+-- The recipe a furnace would use to produce `item`, and the ingredient it eats
+-- to do it. This is the half `make` cannot reach: iron plate is smelted, never
+-- crafted, so hands alone can never satisfy a research trigger that wants one.
+function Craft.smelting(force, item, furnace)
+  local categories = furnace_categories(furnace)
+  local function usable(recipe)
+    return recipe and recipe.enabled and not recipe.hidden and has_category(recipe, categories)
+  end
+  local recipe = force.recipes[item]
+  if not usable(recipe) then
+    recipe = nil
+    for _, candidate in pairs(force.recipes) do
+      if usable(candidate) then
+        for _, product in pairs(candidate.products) do
+          if product.name == item and (product.amount or 1) > 0 then recipe = candidate break end
+        end
+      end
+      if recipe then break end
+    end
+  end
+  if not recipe then return nil end
+  for _, ingredient in ipairs(recipe.ingredients) do
+    if ingredient.type == "item" then
+      return recipe, ingredient.name, ingredient.amount or 1
+    end
+  end
+  return recipe
+end
+
+-- Whether hands alone can make this at all. Smelting and chemistry are not
+-- hand recipes, so a caller deciding what to go after can ask first instead of
+-- queueing work that is certain to stop at its first step.
+function Craft.hand_makable(force, item)
+  return hand_recipe(force, item) ~= nil
+end
+
+-- Why a thing cannot be made, said exactly: locked behind a technology (and
+-- which one), or simply not a hand recipe. Nothing here guesses; the recipe and
+-- the technology effects already carry the answer.
+function Craft.why_not(force, item)
+  if not prototypes.item[item] then
+    return string.format("I do not know an item called %s", item)
+  end
+  local recipe = force.recipes[item]
+  if recipe and not recipe.enabled then
+    for _, technology in pairs(force.technologies) do
+      local ok, effects = pcall(function() return technology.prototype.effects end)
+      for _, effect in ipairs(ok and effects or {}) do
+        if effect.type == "unlock-recipe" and effect.recipe == item then
+          return string.format("%s is locked -- it needs the %s technology first", item, technology.name)
+        end
+      end
+    end
+    return string.format("%s is locked -- its recipe has not been unlocked yet", item)
+  end
+  return string.format("%s is not something I can make by hand", item)
+end
+
 -- What making `count` of `item` would take, given what the body is carrying.
-function Craft.requirements(body, item, count)
+-- With `additional`, `count` is how many MORE to make, so what is already carried
+-- of the item itself is not spent towards it.
+function Craft.requirements(body, item, count, additional)
   local force = body.force
   if not hand_recipe(force, item) then
-    return nil, string.format("%s is not something I can make by hand", item)
+    return nil, Craft.why_not(force, item)
   end
 
   local stock = {}
@@ -99,6 +173,7 @@ function Craft.requirements(body, item, count)
   for _, stack in pairs(inventory and inventory.get_contents() or {}) do
     stock[stack.name] = (stock[stack.name] or 0) + stack.count
   end
+  if additional then stock[item] = 0 end
 
   local raw, blocked = {}, {}
   expand(force, stock, item, count, raw, blocked, 0)
@@ -170,7 +245,7 @@ function Craft.begin(body, item, count)
   local recipe = hand_recipe(body.force, item)
   if not recipe then return 0, string.format("%s is not something I can make by hand", item) end
   local started = body.begin_crafting{count = count, recipe = recipe.name, silent = true}
-  return started
+  return started, nil, product_count(recipe, item)
 end
 
 function Craft.busy(body)

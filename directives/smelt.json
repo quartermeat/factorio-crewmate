@@ -1,0 +1,182 @@
+{
+  "name": "smelt",
+  "title": "Smelt ore into plates",
+  "description": "Plates are not a hand recipe: they come out of a furnace. Build a furnace, then keep it fed -- digging more ore and fuel whenever it runs out -- until the plates are made. Waiting on a burn is dead time, so it is spent building a second oven and splitting the ore between them.",
+  "parameters": {
+    "ore": {
+      "default": "iron-ore",
+      "description": "what goes in the furnace"
+    },
+    "plate": {
+      "default": "iron-plate",
+      "description": "what comes out of it"
+    },
+    "count": {
+      "default": 50,
+      "description": "how many plates to end up carrying"
+    },
+    "fuel": {
+      "default": "coal",
+      "description": "what to burn"
+    },
+    "fuel_count": {
+      "default": 20,
+      "description": "fuel to dig per trip"
+    },
+    "reach": {
+      "default": 512,
+      "description": "how far to look for the ore and the fuel"
+    },
+    "half": {
+      "default": 12,
+      "description": "ore per oven per pass -- half the batch, so the second oven gets the other half"
+    },
+    "batch": {
+      "default": 25,
+      "description": "ore to dig and load per trip"
+    }
+  },
+  "steps": [
+    {
+      "do": "say",
+      "message": "plates come out of a furnace, not my hands."
+    },
+    {
+      "do": "include",
+      "directive": "build",
+      "parameters": {
+        "item": "stone-furnace",
+        "count": 1,
+        "reach": "$reach"
+      },
+      "when": {
+        "exists": {
+          "entity": "stone-furnace",
+          "within": 24,
+          "at_most": 0
+        }
+      }
+    },
+    {
+      "do": "label",
+      "name": "smelting"
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "$fuel",
+        "kind": "name",
+        "amount": "$fuel_count",
+        "reach": "$reach"
+      },
+      "when": {
+        "carrying": {
+          "item": "$fuel",
+          "less_than": "$fuel_count"
+        },
+        "machine": {
+          "entity": "stone-furnace",
+          "item": "$fuel",
+          "within": 24,
+          "at_most": 3
+        }
+      }
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "$ore",
+        "kind": "name",
+        "amount": "$batch",
+        "reach": "$reach"
+      },
+      "when": {
+        "carrying": {
+          "item": "$ore",
+          "less_than": "$batch"
+        },
+        "machine": {
+          "entity": "stone-furnace",
+          "item": "$ore",
+          "within": 24,
+          "at_most": 3
+        }
+      }
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "$fuel",
+      "count": 10,
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "$ore",
+      "count": "$half",
+      "optional": true
+    },
+    {
+      "do": "say",
+      "message": "while that smelts, a second furnace."
+    },
+    {
+      "do": "include",
+      "directive": "build",
+      "parameters": {
+        "item": "stone-furnace",
+        "count": 1,
+        "reach": "$reach"
+      },
+      "when": {
+        "exists": {
+          "entity": "stone-furnace",
+          "within": 24,
+          "at_most": 1
+        }
+      },
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "$fuel",
+      "count": 10,
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "$ore",
+      "count": "$half",
+      "optional": true
+    },
+    {
+      "do": "wait",
+      "ticks": 180
+    },
+    {
+      "do": "take",
+      "from": "stone-furnace",
+      "optional": true
+    },
+    {
+      "do": "jump",
+      "to": "smelting",
+      "limit": 400,
+      "when": {
+        "carrying": {
+          "item": "$plate",
+          "less_than": "$count"
+        }
+      }
+    },
+    {
+      "do": "say",
+      "message": "plates are done."
+    }
+  ]
+}

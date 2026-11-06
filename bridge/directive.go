@@ -88,7 +88,7 @@ func (d *Directive) validate() error {
 	for index, step := range d.Steps {
 		verb, _ := step["do"].(string)
 		switch verb {
-		case "say", "goto", "stamp", "build_ghosts", "insert", "place", "connect", "wait",
+		case "say", "goto", "stamp", "build_ghosts", "insert", "take", "place", "connect", "wait",
 			"find_resource", "find_site", "drill_row", "belt_line", "pole_line", "check_power", "mine",
 			"label", "jump", "include", "make", "craft", "survey", "explore":
 		case "":
@@ -221,6 +221,12 @@ func (d *Directive) expand(all map[string]*Directive, depth int) ([]map[string]a
 			if condition, carried := step["when"]; carried && copied["when"] == nil {
 				copied["when"] = condition
 			}
+			// So does optionality: a job included as a nice-to-have -- a second
+			// furnace built while the first one burns -- must be able to give up
+			// without taking the directive that included it down too.
+			if optional, carried := step["optional"]; carried && copied["optional"] == nil {
+				copied["optional"] = optional
+			}
 			expanded = append(expanded, copied)
 		}
 	}
@@ -257,6 +263,15 @@ func (d *Directive) CompileWith(anchor Spot, overrides map[string]any, all map[s
 			step["blueprint"] = d.Blueprint
 			if d.Align != "" && step["entity"] == nil {
 				step["entity"] = d.Align
+			}
+		} else if verb == "find_site" && d.Blueprint != "" {
+			// A site is only a site if the whole blueprint fits around the anchor.
+			// find_site used to judge the pump alone and pick shores where a pole
+			// beside it landed in the water; the stamp step then failed on a spot
+			// find_site had just approved.
+			step["blueprint"] = d.Blueprint
+			if d.Align != "" && step["align"] == nil {
+				step["align"] = d.Align
 			}
 		}
 		for key, value := range step {
@@ -304,7 +319,12 @@ func (d *Directive) FindAnchor(game *Game, at *Point) (Spot, error) {
 		if radius == 0 {
 			radius = 64
 		}
-		raw, err := game.Call("pump_spots", map[string]any{"radius": radius, "limit": 1})
+		// Ask for a shore where the whole blueprint fits, not just the pump.
+		request := map[string]any{"radius": radius, "limit": 1}
+		if d.Blueprint != "" {
+			request["blueprint"], request["align"] = d.Blueprint, d.Align
+		}
+		raw, err := game.Call("pump_spots", request)
 		if err != nil {
 			return Spot{}, err
 		}

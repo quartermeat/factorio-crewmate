@@ -8,6 +8,8 @@ local Works = require("script.works")
 local Craft = require("script.craft")
 local Personality = require("script.personality")
 local Conditions = require("script.conditions")
+local Voice = require("script.voice")
+local Job = require("script.job")
 
 local Plan = {}
 
@@ -20,13 +22,28 @@ local function crew()
   return storage.crew
 end
 
-local function announce(message)
-  game.print(string.format("[color=%f,%f,%f][%s][/color] %s",
-    Body.COLOR.r, Body.COLOR.g, Body.COLOR.b, Body.NAME, message))
+-- Work nobody asked for should not narrate itself. A directive the agent chose
+-- on its own -- a standing order, a research pursuit, the second furnace it
+-- builds while the first one burns -- still says what it is working towards,
+-- but its individual milestones go to the log instead of into chat. Asked for
+-- directly, the same directive reports everything.
+local function announce(message, kind, key)
+  kind = kind or "progress"
+  local plan = crew().plan
+  if kind == "milestone" and plan and plan.automatic then kind = "progress" end
+  Body.say(message, kind, key)
 end
 
 local function record(plan, outcome, detail)
   plan.log[#plan.log + 1] = {step = plan.index, outcome = outcome, detail = detail, tick = game.tick}
+  Voice.record("step", outcome, {plan = plan.name, step = plan.index, detail = detail})
+end
+
+-- A finished directive is a finished episode: forget its goal so running it
+-- again announces itself instead of being mistaken for the same standing goal.
+local function release(plan)
+  Voice.forget("goal:" .. plan.name)
+  Voice.forget("plan:" .. plan.name)
 end
 
 local function fail(plan, reason)
@@ -34,16 +51,19 @@ local function fail(plan, reason)
   plan.state = "failed"
   plan.error = reason
   record(plan, "failed", reason)
+  release(plan)
   Body.halt()
-  announce(string.format("stopped at step %d of %d: %s", plan.index, #plan.steps, reason))
+  announce(string.format("stopped at step %d of %d: %s", plan.index, #plan.steps, reason), "error", "plan:" .. plan.name)
 end
 
 local function finish(plan)
   plan.state = "done"
-  announce(string.format("%s: done, %d steps.", plan.name, #plan.steps))
+  release(plan)
+  announce(string.format("%s: done.", plan.name), plan.automatic and "progress" or "milestone")
 end
 
 local function advance(plan)
+  Voice.record("step_done", plan.name, {step = plan.index, action = plan.steps[plan.index] and plan.steps[plan.index]["do"]})
   plan.index = plan.index + 1
   plan.step_started = game.tick
   if plan.index > #plan.steps then finish(plan) end
@@ -133,9 +153,59 @@ HANDLERS.goto_position = function(plan, body, step)
   Body.walk_to(target)
 end
 
+-- Where the person who asked is standing: the one who gave the job if they are
+-- here, otherwise whoever is nearest. "Put it near me" is the whole point of
+-- being asked to build something.
+local function player_position(body)
+  local job = crew().job
+  local named = job and job.player and game.get_player(job.player)
+  if named and named.connected and named.character and named.surface == body.surface then
+    return named.position
+  end
+  local nearest, gap
+  for _, player in ipairs(game.connected_players) do
+    if player.character and player.surface == body.surface then
+      local dx, dy = player.position.x - body.position.x, player.position.y - body.position.y
+      local away = dx * dx + dy * dy
+      if not gap or away < gap then nearest, gap = player, away end
+    end
+  end
+  return nearest and nearest.position or nil
+end
+
 HANDLERS.place = function(plan, body, step)
-  if not approach(body, {x = step.x, y = step.y}) then return end
-  local built, err = Hands.place(body, step)
+  -- A step that names no position means "put it down where you are standing",
+  -- which is what makes a thing the body just built usable without the
+  -- directive having to guess at coordinates on a map it has never seen.
+  -- `near: player` puts it down beside whoever asked instead, and `count`
+  -- repeats the step until that many are down.
+  local where = {x = step.x, y = step.y}
+  if not (step.x and step.y) then
+    local around = step.near == "player" and player_position(body) or nil
+    local spot, err = Hands.free_spot(body, step.entity, Hands.direction(step.direction), around)
+    if not spot and step.optional then
+      record(plan, "skipped", err)
+      advance(plan)
+      return
+    end
+    if not spot then
+      -- Nowhere to put it *this tick* usually means the body is still walking
+      -- through trees, not that there is nowhere at all. Every other handler
+      -- leaves the step running and lets the step timeout decide it is
+      -- genuinely impossible; failing on the first look threw away a directive
+      -- that would have succeeded a second later.
+      if not plan.place_waiting then
+        plan.place_waiting = true
+        record(plan, "waiting", err)
+      end
+      return
+    end
+    plan.place_waiting = nil
+    where = spot
+  end
+  if not approach(body, where) then return end
+  local built, err = Hands.place(body, {entity = step.entity, direction = step.direction,
+    x = where.x, y = where.y})
   if not built then
     if step.optional then
       record(plan, "skipped", err)
@@ -144,30 +214,136 @@ HANDLERS.place = function(plan, body, step)
     end
     return fail(plan, err)
   end
+  plan.placed = (plan.placed or 0) + 1
   record(plan, "placed", step.entity)
+  local wanted = tonumber(step.count) or 1
+  if plan.placed < wanted and Hands.carrying(body, (Hands.item_for(step.entity))) > 0 then
+    plan.step_started = game.tick -- one more down is progress, not a stall
+    return
+  end
+  plan.placed = nil
+  if wanted > 1 then
+    announce(string.format("put down %d %s.", wanted, step.entity), "milestone")
+  end
   advance(plan)
 end
 
 local function target_of(plan, body, step)
   if not step.into then return {x = step.x, y = step.y} end
+  local reach = tonumber(step.radius) or 32
+  local site = plan.site or
+  {
+    {body.position.x - reach, body.position.y - reach},
+    {body.position.x + reach, body.position.y + reach},
+  }
+  -- Feed the hungriest, not the closest: filling the near oven again while the
+  -- far one stands empty is how a second furnace ends up decorative.
+  local candidates = body.surface.find_entities_filtered{name = step.into, area = site, force = body.force}
+  local best, best_held, best_gap
+  for _, candidate in pairs(candidates) do
+    local held = step.item and candidate.get_item_count(step.item) or 0
+    local dx, dy = candidate.position.x - body.position.x, candidate.position.y - body.position.y
+    local gap = dx * dx + dy * dy
+    if not best or held < best_held or (held == best_held and gap < best_gap) then
+      best, best_held, best_gap = candidate, held, gap
+    end
+  end
+  return best and best.position
+end
+
+-- Nearest machine of a given name, as an entity rather than a position: taking
+-- from one means reaching into its inventory, not just standing near it.
+-- Which of several identical machines to walk to. Nearest is the wrong answer
+-- once there is more than one: it empties the near oven of its single plate
+-- over and over while the far one sits full and starving. `score` ranks them by
+-- what they hold, and distance only breaks ties.
+local function entity_of(plan, body, name, score)
   local site = plan.site or
   {
     {body.position.x - 32, body.position.y - 32},
     {body.position.x + 32, body.position.y + 32},
   }
-  local candidates = body.surface.find_entities_filtered{name = step.into, area = site, force = body.force}
-  local closest, closest_gap
-  for _, candidate in pairs(candidates) do
-    local dx, dy = candidate.position.x - body.position.x, candidate.position.y - body.position.y
-    local gap = dx * dx + dy * dy
-    if not closest_gap or gap < closest_gap then closest, closest_gap = candidate, gap end
+  local best, best_rank, best_gap
+  for _, candidate in ipairs(body.surface.find_entities_filtered{name = name, area = site, force = body.force}) do
+    local rank = score and score(candidate) or 0
+    if rank ~= nil then
+      local dx, dy = candidate.position.x - body.position.x, candidate.position.y - body.position.y
+      local gap = dx * dx + dy * dy
+      if not best or rank > best_rank or (rank == best_rank and gap < best_gap) then
+        best, best_rank, best_gap = candidate, rank, gap
+      end
+    end
   end
-  return closest and closest.position
+  return best
+end
+
+-- Empty a machine's output into its pockets. Marked `optional` in a directive
+-- this becomes "collect whatever is ready", which is what a smelting loop wants:
+-- nothing ready yet is a reason to wait, not a reason to stop.
+HANDLERS.take = function(plan, body, step)
+  -- The nearest machine is not the one worth walking to: the nearest one with
+  -- something in it is. With two furnaces running, always emptying the closer
+  -- one leaves the other to fill its output slot and stall, and the body never
+  -- goes back for it.
+  -- Go where the plates are. The fullest output first, so a backlog is cleared
+  -- rather than left behind for the convenience of a nearer machine holding one.
+  local target = entity_of(plan, body, step.from, function(candidate)
+    local output = candidate.get_output_inventory()
+    local held = 0
+    if output then
+      if step.item then
+        held = output.get_item_count(step.item)
+      else
+        for _, stack in ipairs(output.get_contents()) do held = held + stack.count end
+      end
+    end
+    if held == 0 then return nil end
+    return held
+  end)
+  if not target then
+    if step.optional then
+      record(plan, "skipped", "nothing ready in any " .. tostring(step.from))
+      advance(plan)
+      return
+    end
+    target = entity_of(plan, body, step.from)
+  end
+  if not target then return fail(plan, "there is no " .. tostring(step.from) .. " here to take from") end
+  if not approach(body, target.position) then return end
+  local item = step.item
+  if not item then
+    -- A smelting run can follow a different metal. Collect the old output too,
+    -- otherwise copper plates in the output slot prevent iron from coming out.
+    local output = target.get_output_inventory()
+    local contents = output and output.get_contents() or {}
+    table.sort(contents, function(a, b) return a.name < b.name end)
+    item = contents[1] and contents[1].name
+  end
+  local got, err, moved = Hands.take(body, {entity = target, item = item, count = step.count})
+  if not got then
+    if step.optional then
+      record(plan, "skipped", err)
+      advance(plan)
+      return
+    end
+    return fail(plan, err)
+  end
+  record(plan, "took", string.format("%d %s", moved, item))
+  advance(plan)
 end
 
 HANDLERS.insert = function(plan, body, step)
   local position = target_of(plan, body, step)
-  if not position then return fail(plan, "there is no " .. tostring(step.into) .. " here to fill") end
+  if not position then
+    -- Walking to a far ore patch puts the furnace outside the search box, and
+    -- an optional step must skip that rather than take the directive down.
+    if step.optional then
+      record(plan, "skipped", "no " .. tostring(step.into) .. " within reach of here")
+      advance(plan)
+      return
+    end
+    return fail(plan, "there is no " .. tostring(step.into) .. " here to fill")
+  end
   step.x, step.y = position.x, position.y
   if not approach(body, position) then return end
   local target, err, moved = Hands.insert(body, step)
@@ -242,7 +418,7 @@ HANDLERS.build_ghosts = function(plan, body, step)
     for _ in pairs(plan.unreachable) do left = left + 1 end
     if reason == "unreachable" and left > 0 then
       record(plan, "gave up", string.format("%d pieces I could not get to or place", left))
-      announce(string.format("built what I could; %d pieces I could not get to or place.", left))
+      announce(string.format("built what I could; %d pieces I could not get to or place.", left), "error", "plan:" .. plan.name)
     else
       record(plan, "built", "site clear")
     end
@@ -296,9 +472,11 @@ HANDLERS.find_resource = function(plan, body, step)
   mark(plan, (step.as or step.resource) .. "_centre", found.centre)
   record(plan, "found", string.format("%s %.0f tiles away", step.resource, found.distance))
   if found.distance < 2 then
-    announce(string.format("standing on the %s already -- %d tiles of it.", step.resource, found.tiles))
+    announce(string.format("standing on the %s already -- %d tiles of it.", step.resource, found.tiles),
+      "goal", "find:" .. step.resource)
   else
-    announce(string.format("nearest %s is %.0f tiles away, %d tiles of it.", step.resource, found.distance, found.tiles))
+    announce(string.format("nearest %s is %.0f tiles away, %d tiles of it.", step.resource, found.distance, found.tiles),
+      "goal", "find:" .. step.resource)
   end
   advance(plan)
 end
@@ -308,9 +486,15 @@ end
 HANDLERS.find_site = function(plan, body, step)
   local near = step.near and marked(plan, step.near) or body.position
   if not near then return fail(plan, "I do not know where to look for " .. tostring(step.what)) end
-  local spots = Works.pump_spots(body, near, step.radius, 1)
+  -- When the directive carries a blueprint, a spot is only a site if everything
+  -- the blueprint puts around the anchor fits there too. Choosing on the pump
+  -- alone picked shores where the pole beside it landed in the water, and the
+  -- stamp step then failed on a spot find_site had just approved.
+  local accept = Works.blueprint_fits(body, step.blueprint, step.align)
+  local spots = Works.pump_spots(body, near, step.radius, 1, accept)
   if #spots == 0 then
-    return fail(plan, string.format("no %s within %d tiles of there", step.what or "site", step.radius or 64))
+    return fail(plan, string.format("no %s within %d tiles of there%s", step.what or "site", step.radius or 64,
+      accept and " where the whole layout fits" or ""))
   end
   mark(plan, step.as or "site", {x = spots[1].position.x, y = spots[1].position.y, direction = spots[1].direction})
   record(plan, "found", step.what or "site")
@@ -366,7 +550,18 @@ HANDLERS.make = function(plan, body, step)
   local count = step.count or 1
   if not item then return fail(plan, "make what?") end
 
-  local plan_for, err = Craft.requirements(body, item, count)
+  -- `count` is how many to end up carrying. What is already in the pockets is
+  -- not made again, and what is still missing is budgeted as new crafts: the
+  -- item itself must not be spent towards its own ingredients.
+  local have = Craft.carrying(body, item)
+  if have >= count then
+    record(plan, "planned", item .. ": already carrying " .. have)
+    advance(plan)
+    return
+  end
+  local wanted = count - have
+
+  local plan_for, err = Craft.requirements(body, item, wanted, true)
   if not plan_for then return fail(plan, err) end
 
   if #plan_for.cannot_make > 0 then
@@ -390,7 +585,7 @@ HANDLERS.make = function(plan, body, step)
       item = entry.name,
     }
   end
-  inserted[#inserted + 1] = {["do"] = "craft", item = item, count = count}
+  inserted[#inserted + 1] = {["do"] = "craft", item = item, count = wanted}
 
   -- Splice them in directly after this step.
   for offset, extra in ipairs(inserted) do
@@ -402,10 +597,11 @@ HANDLERS.make = function(plan, body, step)
     for _, entry in ipairs(plan_for.mine) do
       list[#list + 1] = string.format("%d %s", entry.count, entry.name)
     end
-    announce(string.format("%d %s needs %s -- digging first.", count, item, table.concat(list, ", ")))
+    announce(string.format("%d %s needs %s -- digging first.", wanted, item, table.concat(list, ", ")),
+      "goal", "make:" .. item)
     record(plan, "planned", string.format("%s: mine %s", item, table.concat(list, ", ")))
   else
-    announce(string.format("making %d %s from what I am carrying.", count, item))
+    announce(string.format("making %d %s from what I am carrying.", wanted, item), "goal", "make:" .. item)
     record(plan, "planned", item .. ": nothing to dig")
   end
   advance(plan)
@@ -415,28 +611,43 @@ HANDLERS.craft = function(plan, body, step)
   local item = step.item
   local wanted = step.count or 1
   local carrying = Craft.carrying(body, item)
-  if carrying >= (plan.craft_target or wanted) then
+  local busy = Craft.busy(body)
+  if plan.craft_pending and not busy then
+    -- Unattached characters consume ingredients and finish their queue, but
+    -- Factorio does not record their output. Credit only the products that
+    -- actually arrived, capped by the batches started, once per finished queue.
+    local pending = plan.craft_pending
+    local produced = math.min(pending.count, math.max(0, carrying - pending.before))
+    plan.craft_pending = nil
+    if produced > 0 and not body.player then
+      body.force.get_item_production_statistics(body.surface).on_flow(item, produced)
+      record(plan, "produced", string.format("%d %s", produced, item))
+    end
+  end
+  -- `count` is how many MORE to craft, so the target is fixed on the way in and
+  -- whatever was already carried does not satisfy it.
+  plan.craft_target = plan.craft_target or (carrying + wanted)
+  if carrying >= plan.craft_target and not busy then
     Body.sign(nil)
     record(plan, "made", string.format("%d %s", carrying, item))
-    announce(string.format("made %d %s.", wanted, item))
+    announce(string.format("made %d %s.", wanted, item), "milestone")
     plan.craft_target, plan.craft_started = nil, nil
     advance(plan)
     return
   end
 
-  plan.craft_target = plan.craft_target or (carrying + wanted)
-
-  if Craft.busy(body) then
+  if busy then
     Body.sign(string.format("crafting %s", item))
     plan.step_started = game.tick -- the queue is moving; that is progress
     return
   end
 
-  local started, why = Craft.begin(body, item, plan.craft_target - carrying)
+  local started, why, per_craft = Craft.begin(body, item, plan.craft_target - carrying)
   if started == 0 then
     return fail(plan, why or string.format("I cannot start crafting %s -- something is missing", item))
   end
   plan.craft_started = started
+  plan.craft_pending = {before = carrying, count = started * per_craft}
   plan.step_started = game.tick
   Body.sign(string.format("crafting %s", item))
 end
@@ -454,9 +665,9 @@ HANDLERS.survey = function(plan, body, step)
   end
   table.sort(lines)
   if #lines == 0 then
-    announce(string.format("nothing I can dig within %d tiles of here.", radius))
+    announce(string.format("nothing I can dig within %d tiles of here.", radius), "error", "nothing-to-dig")
   else
-    announce("within reach: " .. table.concat(lines, ", ") .. ".")
+    announce("within reach: " .. table.concat(lines, ", ") .. ".", "reply")
   end
   record(plan, "surveyed", tostring(#lines) .. " materials")
   advance(plan)
@@ -483,7 +694,8 @@ HANDLERS.explore = function(plan, body, step)
       y = body.position.y + math.sin(angle) * distance,
     }
     announce(string.format("having a look %.0f tiles %s.", distance,
-      ({"east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"})[least + 1]))
+      ({"east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"})[least + 1]),
+      "goal", "explore")
   end
 
   local dx, dy = body.position.x - plan.explore_target.x, body.position.y - plan.explore_target.y
@@ -577,7 +789,7 @@ HANDLERS.mine = function(plan, body, step)
     Hands.stop_mining(body)
     Body.halt()
     record(plan, "mined", string.format("%d %s", carried - plan.mine_base, item))
-    announce(string.format("got %d %s -- %d in hand.", carried - plan.mine_base, item, carried))
+    announce(string.format("got %d %s -- %d in hand.", carried - plan.mine_base, item, carried), "milestone")
     plan.mine_base, plan.mine_next, plan.mine_started, plan.mine_announced = nil, nil, nil, nil
     advance(plan)
     return
@@ -596,7 +808,7 @@ HANDLERS.mine = function(plan, body, step)
       return fail(plan, "there is no " .. resource .. " around here I can get to")
     end
     record(plan, "mined", string.format("%d %s, then the patch ran out", carried - (plan.mine_base or 0), item))
-    announce(string.format("patch is gone; I got %d %s.", carried - (plan.mine_base or 0), item))
+    announce(string.format("patch is gone; I got %d %s.", carried - (plan.mine_base or 0), item), "milestone")
     plan.mine_base = nil
     advance(plan)
     return
@@ -641,7 +853,7 @@ HANDLERS.mine = function(plan, body, step)
     plan.mine_announced = carried
     local seconds = math.floor((target - carried) * interval_ticks / 60)
     announce(string.format("digging %d %s -- about %d:%02d at hand-mining speed.",
-      target - carried, item, math.floor(seconds / 60), seconds % 60))
+      target - carried, item, math.floor(seconds / 60), seconds % 60), "goal", "dig:" .. item)
   end
   if carried - (plan.mine_announced or 0) >= math.max(10, math.floor(target / 4)) then
     plan.mine_announced = carried
@@ -670,6 +882,18 @@ function Plan.start(argument)
   local body = Body.get()
   if not body then return nil, "no body in the world; spawn one first" end
 
+  -- A standing order is what to do when there is nothing else to do, so it must
+  -- never shove aside work already under way. The mod refuses to *queue* one
+  -- while busy, but a request queued a moment earlier is still waiting its turn
+  -- when the daemon next drains the queue, and starting it there replaced the
+  -- running directive -- which is why a build would craft its item and then
+  -- wander off to dig coal without ever putting it down. Somebody asking
+  -- directly still takes over; only automatic work defers.
+  local running = crew().plan
+  if argument.automatic and running and running.state == "running" then
+    return nil, string.format("busy with %s", running.name)
+  end
+
   local steps = argument.steps or {}
   if #steps == 0 then return nil, "that directive has no steps" end
 
@@ -686,6 +910,7 @@ function Plan.start(argument)
   state.plan =
   {
     name = argument.name or "directive",
+    automatic = argument.automatic == true,
     steps = steps,
     index = 1,
     state = "running",
@@ -693,8 +918,30 @@ function Plan.start(argument)
     started = game.tick,
     step_started = game.tick,
   }
-  announce(string.format("starting %s: %d steps.", state.plan.name, #steps))
+  Voice.forget("idle")
+  announce(string.format("goal: %s -- %d steps.", state.plan.name, #steps),
+    "goal", "goal:" .. state.plan.name)
   return state.plan
+end
+
+-- Auto mode only (/crew auto on). Standing orders are minutes apart by design,
+-- so between them there is genuinely nothing on the list. In that mode it
+-- rejoins whoever is playing rather than waiting motionless in a field, and says
+-- why once. By default the crewmate simply waits where it is for direction.
+function Plan.idle_follow()
+  local body = Body.get()
+  if not body or Body.busy() then return end
+  local nearest, gap
+  for _, player in ipairs(game.connected_players) do
+    if player.character and player.surface == body.surface then
+      local dx, dy = player.position.x - body.position.x, player.position.y - body.position.y
+      local away = math.sqrt(dx * dx + dy * dy)
+      if not gap or away < gap then nearest, gap = player, away end
+    end
+  end
+  if not nearest then return end
+  Body.follow(nearest)
+  Body.say(string.format("nothing on my list -- tagging along with %s.", nearest.name), "goal", "idle")
 end
 
 function Plan.cancel()
@@ -702,8 +949,9 @@ function Plan.cancel()
   local plan = crew().plan
   if plan and plan.state == "running" then
     plan.state = "cancelled"
+    release(plan)
     Body.halt()
-    announce("cancelled " .. plan.name .. ".")
+    announce("cancelled " .. plan.name .. ".", "milestone")
     return true
   end
   return false
@@ -744,12 +992,25 @@ script.on_nth_tick(TICK_RATE, function()
   -- What it does when nobody has asked for anything. Both of these are cheap
   -- checks and neither of them asks anything outside the game.
   local running = crew().plan and crew().plan.state == "running"
-  local ok_, err_ = pcall(Personality.steer_research, game.forces.player)
+  local ok_, err_ = pcall(Personality.steer_research, game.forces.player, running)
   if not ok_ then log("crewmate: steer_research failed: " .. tostring(err_)) end
   ok_, err_ = pcall(Personality.standing_orders, game.forces.player, running)
   if not ok_ then log("crewmate: standing_orders failed: " .. tostring(err_)) end
+  -- A job the player asked for sequences its own directives; it only looks at
+  -- the state of the last one, so it runs whether or not a plan is going.
+  local job_ok, job_err = pcall(Job.tick)
+  if not job_ok then
+    log("crewmate: job failed: " .. tostring(job_err))
+    pcall(Job.abort, "something went wrong inside me: " .. tostring(job_err))
+  end
+
   local plan = crew().plan
-  if not plan or plan.state ~= "running" then return end
+  if not plan or plan.state ~= "running" then
+    -- Waiting for direction means standing where it is. Tagging along between
+    -- jobs is a volunteered action, so it belongs to auto mode only.
+    if Personality.auto() then Plan.idle_follow() end
+    return
+  end
 
   local body = Body.get()
   if not body then return fail(plan, "I lost my body") end

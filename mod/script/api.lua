@@ -8,6 +8,15 @@ local Plan = require("script.plan")
 local Works = require("script.works")
 local Craft = require("script.craft")
 local Personality = require("script.personality")
+local Voice = require("script.voice")
+local Job = require("script.job")
+local reply = Voice.reply
+
+-- Summoning never needs a personality. A primary (and secondary) may be passed to
+-- pick the voice, and are validated together; passing nothing leaves it alone.
+local function choose_for_summon(argument)
+  return Personality.choose(argument.primary, argument.secondary)
+end
 
 local function ok(value)
   return helpers.table_to_json({ok = true, result = value or {}})
@@ -28,7 +37,72 @@ end
 local interface =
 {
   status = guarded(function()
-    return ok(Senses.status())
+    local state = Senses.status()
+    state.job = Job.status()
+    state.auto = Personality.auto()
+    return ok(state)
+  end),
+
+  -- Automatic work (the research path and standing orders) is off until the
+  -- player turns it on. Asked with no argument, it only reports.
+  auto = guarded(function(argument)
+    if argument.enabled ~= nil then Personality.set_auto(argument.enabled == true) end
+    return ok({auto = Personality.auto()})
+  end),
+
+  -- The three things a player can direct, whether typed as /crew or understood
+  -- from ordinary chat by the bridge. Both arrive here, so they cannot differ.
+  -- With no body yet the first request brings one: nobody should have to
+  -- summon before asking.
+  job_build = guarded(function(argument)
+    if not Body.get() then
+      local made, err = Body.ensure(game.forces.player)
+      if not made then return fail(err) end
+    end
+    local started, why = Job.build(argument.item, argument.count, argument.player)
+    if not started then return fail(why) end
+    return ok(Job.status())
+  end),
+
+  job_research = guarded(function(argument)
+    if not Body.get() then
+      local made, err = Body.ensure(game.forces.player)
+      if not made then return fail(err) end
+    end
+    local started, why = Job.research(argument.player)
+    if not started then return fail(why) end
+    return ok(Job.status())
+  end),
+
+  job_stop = guarded(function()
+    Job.stop()
+    return ok({stopped = true})
+  end),
+
+  job_status = guarded(function()
+    return ok(Job.status())
+  end),
+
+  -- The bridge could not start the directive a job asked for.
+  job_blocked = guarded(function(argument)
+    Job.blocked(argument.message)
+    return ok({})
+  end),
+
+  -- Recipe names the chat agent may use: every real recipe, and which are still
+  -- locked, so it offers what this game has unlocked and the mod can say exactly
+  -- why anything else is refused.
+  recipes = guarded(function()
+    local names, locked = {}, {}
+    for name, recipe in pairs(game.forces.player.recipes) do
+      if not recipe.hidden then
+        names[#names + 1] = name
+        if not recipe.enabled then locked[#locked + 1] = name end
+      end
+    end
+    table.sort(names)
+    table.sort(locked)
+    return ok({names = names, locked = locked})
   end),
 
   look = guarded(function(argument)
@@ -39,17 +113,22 @@ local interface =
     return ok(Senses.hear())
   end),
 
+  chat_after = guarded(function(argument)
+    return ok(Senses.chat_after(argument.sequence))
+  end),
+
   say = guarded(function(argument)
     local message = argument.message
     if not message or message == "" then return fail("nothing to say") end
-    game.print(string.format("[color=%f,%f,%f][%s][/color] %s",
-      Body.COLOR.r, Body.COLOR.g, Body.COLOR.b, Body.NAME, message))
+    Body.say(message, argument.kind, argument.key)
     return ok({said = message})
   end),
 
   spawn = guarded(function(argument)
     local surface = game.get_surface(argument.surface or "nauvis")
     if not surface then return fail("no such surface: " .. tostring(argument.surface)) end
+    local selected, selection_error = choose_for_summon(argument)
+    if not selected then return fail(selection_error) end
     local position = argument.position
     if not position then
       local player = argument.player and game.get_player(argument.player) or game.connected_players[1]
@@ -59,6 +138,23 @@ local interface =
     local body, err = Body.spawn(surface, position, game.forces.player)
     if not body then return fail(err) end
     return ok({position = body.position, surface = body.surface.name})
+  end),
+
+  -- Shared by /crew come and automation, so neither can skip the first choice.
+  summon = guarded(function(argument)
+    local player
+    if argument.player then player = game.get_player(argument.player)
+    else player = game.connected_players[1] end
+    if argument.player and not player then return fail("no such player: " .. tostring(argument.player)) end
+    local selected, selection_error = choose_for_summon(argument)
+    if not selected then return fail(selection_error) end
+    local body, err = Body.ensure(player and player.force or game.forces.player)
+    if not body then return fail(err) end
+    if player then Body.follow(player) end
+    local primary, secondary = Personality.current(), Personality.second()
+    return ok({following = player and player.name or nil,
+      primary = primary and primary.name or nil,
+      secondary = secondary and secondary.name or nil})
   end),
 
   walk_to = guarded(function(argument)
@@ -89,6 +185,28 @@ local interface =
     return ok({name = plan.name, steps = #plan.steps})
   end),
 
+  -- Whether the body marks itself on the map. Good for finding it when it has
+  -- wandered off on a standing order, and for turning the marker off when a
+  -- map full of tags is worse than a lost companion.
+  pin = guarded(function(argument)
+    local on = Body.pin_enabled(argument.enabled)
+    return ok({pinned = on})
+  end),
+
+  -- What technology the body is working towards and why, for anything driving
+  -- it that wants the goal rather than the current step.
+  research = guarded(function()
+    local aim = Personality.aim()
+    local force = game.forces.player
+    return ok(
+    {
+      aim = aim or false,
+      pursuing = Personality.pursuing() or false,
+      researching = force.current_research and force.current_research.name or false,
+      progress = force.research_progress,
+    })
+  end),
+
   plan_status = guarded(function()
     return ok(Plan.status())
   end),
@@ -116,7 +234,8 @@ local interface =
     local body = Body.get()
     if not body then return fail("no body in the world") end
     local centre = argument.position or body.position
-    local spots = Works.pump_spots(body, centre, argument.radius, argument.limit)
+    local accept = Works.blueprint_fits(body, argument.blueprint, argument.align)
+    local spots = Works.pump_spots(body, centre, argument.radius, argument.limit, accept)
     return ok({spots = spots, searched = centre, radius = argument.radius or 64})
   end),
 
@@ -178,6 +297,10 @@ local interface =
   end),
 
   personality = guarded(function(argument)
+    if argument.primary ~= nil or argument.secondary ~= nil then
+      local selected, err = Personality.choose(argument.primary, argument.secondary)
+      if not selected then return fail(err) end
+    end
     if argument.name then
       local adopted = Personality.adopt(argument.name, argument.slot)
       if not adopted then return fail("no personality called " .. argument.name) end
@@ -225,20 +348,20 @@ end
 local function hand_over(player, parameter)
   local body = Body.get()
   if not body then
-    player.print("[Crew] I have no body here -- /crew come first.")
+    reply(player, "[Crew] I have no body here -- /crew come first.")
     return
   end
   local name, count = parameter:match("^(%S+)%s*(%d*)$")
   name = normalise(name)
   if not name or not prototypes.item[name] then
-    player.print("[Crew] I do not know an item called '" .. tostring(name) .. "'.")
+    reply(player, "[Crew] I do not know an item called '" .. tostring(name) .. "'.")
     return
   end
 
   local inventory = player.get_main_inventory()
   local available = inventory and inventory.get_item_count(name) or 0
   if available == 0 then
-    player.print("[Crew] you are not carrying any " .. name .. ".")
+    reply(player, "[Crew] you are not carrying any " .. name .. ".")
     return
   end
   local wanted = tonumber(count) or available
@@ -246,11 +369,11 @@ local function hand_over(player, parameter)
 
   local moved = body.insert{name = name, count = wanted}
   if moved == 0 then
-    player.print("[Crew] my pockets are full.")
+    reply(player, "[Crew] my pockets are full.")
     return
   end
   inventory.remove{name = name, count = moved}
-  player.print(string.format("[Crew] thanks -- %d %s.", moved, name))
+  reply(player, string.format("[Crew] thanks -- %d %s.", moved, name))
 end
 
 local function hand_back(player, parameter)
@@ -267,7 +390,7 @@ local function hand_back(player, parameter)
       given = given + moved
     end
   end
-  player.print(string.format("[Crew] handed back %d items.", given))
+  reply(player, string.format("[Crew] handed back %d items.", given))
 end
 
 -- /crew do queues a directive by name. Nothing here knows what the directives
@@ -282,28 +405,93 @@ local function unlocked(force, entry)
   return true
 end
 
+-- What there is to build. Layout belongs in blueprints -- the game generates
+-- and validates those, and hand-written coordinates do not survive rotation or
+-- fluid alignment -- so blueprint-backed directives are what this offers first
+-- and what `-bp` narrows it to. Single items stay possible because sometimes a
+-- furnace is just a furnace.
+local function request_building(player, parameter)
+  storage.crew = storage.crew or {}
+  local catalogue = storage.crew.catalogue or {}
+  local rest = parameter or ""
+  local blueprints_only = rest:match("%-bp") ~= nil
+  local item = normalise((rest:gsub("%-bp", "")):match("^%s*(%S*)") or "")
+
+  if item ~= "" then
+    storage.crew.requests = storage.crew.requests or {}
+    table.insert(storage.crew.requests,
+      {directive = "build", parameters = {item = item}, player = player.name})
+    reply(player, string.format("[Crew] right -- making a %s and putting it down.", item))
+    return
+  end
+
+  local offered = 0
+  reply(player, "[Crew] blueprints I can lay down:")
+  for _, entry in ipairs(catalogue) do
+    if entry.blueprint then
+      local available, missing = unlocked(player.force, entry)
+      if available then
+        offered = offered + 1
+        reply(player, string.format("  /crew do %s  --  %s", entry.name, entry.title or ""))
+      else
+        reply(player, string.format("  %s  --  needs %s", entry.name, missing))
+      end
+    end
+  end
+  if offered == 0 then
+    reply(player, "  (none yet -- a directive with a blueprint in it shows up here)")
+  end
+  if blueprints_only then return end
+
+  local body = Body.get()
+  if not body then
+    reply(player, "[Crew] /crew come and I will tell you what else I can put down.")
+    return
+  end
+  -- Anything placeable it could actually make right now. Not a catalogue of
+  -- every entity in the game: only what hands and what is in reach can produce.
+  local listed, total = Craft.craftable(body, 12)
+  local placeable = {}
+  for _, entry in ipairs(listed) do
+    if prototypes.entity[entry.name] then placeable[#placeable + 1] = entry end
+  end
+  if #placeable > 0 then
+    reply(player, "[Crew] single things I can make and place:")
+    for _, entry in ipairs(placeable) do
+      reply(player, string.format("  /crew do build %s  --  %s", entry.name, entry.needs))
+    end
+    if total > #placeable then
+      reply(player, string.format("  ...and %d more I can make; name any of them.", total - #placeable))
+    end
+  end
+  reply(player, "[Crew] /crew do build -bp  --  blueprints only")
+end
+
 local function request_directive(player, parameter, parameters)
   storage.crew = storage.crew or {}
   local catalogue = storage.crew.catalogue or {}
 
   local name = normalise((parameter or ""):match("^%S+") or "")
+  if name == "build" then
+    return request_building(player, (parameter or ""):gsub("^%s*%S+%s*", "", 1))
+  end
   if name == "" then
     if #catalogue == 0 then
-      player.print("[Crew] I have no directives loaded -- is the bridge running?")
+      reply(player, "[Crew] I have no directives loaded -- is the bridge running?")
       return
     end
     local locked = {}
-    player.print("[Crew] I know how to:")
+    reply(player, "[Crew] I know how to:")
     for _, entry in pairs(catalogue) do
       local available, missing = unlocked(player.force, entry)
       if available then
-        player.print(string.format("  /crew do %s  --  %s", entry.name, entry.title or ""))
+        reply(player, string.format("  /crew do %s  --  %s", entry.name, entry.title or ""))
       else
         locked[#locked + 1] = string.format("%s (needs %s)", entry.name, missing)
       end
     end
     if #locked > 0 then
-      player.print("[Crew] not yet: " .. table.concat(locked, ", "))
+      reply(player, "[Crew] not yet: " .. table.concat(locked, ", "))
     end
     return
   end
@@ -314,20 +502,20 @@ local function request_directive(player, parameter, parameters)
       known = true
       local available, missing = unlocked(player.force, entry)
       if not available then
-        player.print(string.format("[Crew] %s needs %s, which is not unlocked yet.", name, missing))
+        reply(player, string.format("[Crew] %s needs %s, which is not unlocked yet.", name, missing))
         return
       end
     end
   end
   if not known and #catalogue > 0 then
-    player.print("[Crew] I do not know a directive called '" .. name .. "'. Try /crew do.")
+    reply(player, "[Crew] I do not know a directive called '" .. name .. "'. Try /crew do.")
     return
   end
 
   storage.crew.requests = storage.crew.requests or {}
   table.insert(storage.crew.requests,
     {directive = name, player = player.name, tick = game.tick, parameters = parameters})
-  player.print("[Crew] right -- " .. name .. ". Give me a moment to work out where.")
+  reply(player, "[Crew] right -- " .. name .. ". Give me a moment to work out where.")
 end
 
 -- /crew mine coal 200 is /crew do mine-coal with an amount: the common case
@@ -350,7 +538,7 @@ local function request_mining(player, parameter)
   local resource, amount = parameter:match("^(%S*)%s*(%d*)$")
   resource = normalise(resource or "")
   if resource == "" then
-    player.print("[Crew] mine what? Try /crew mine iron 200. I know coal, iron, copper, stone and wood.")
+    reply(player, "[Crew] mine what? Try /crew mine iron 200. I know coal, iron, copper, stone and wood.")
     return
   end
 
@@ -367,7 +555,7 @@ local function request_mining(player, parameter)
 
   -- Anything else minable still works: gather takes the name straight.
   parameters.resource = wanted
-  player.print("[Crew] no set job for " .. wanted .. "; I will go and dig some anyway.")
+  reply(player, "[Crew] no set job for " .. wanted .. "; I will go and dig some anyway.")
   request_directive(player, "gather", parameters)
 end
 
@@ -397,18 +585,18 @@ local function request_making(player, parameter)
     -- Same manners as /crew do with nothing after it: say what is on offer.
     local body = Body.get()
     if not body then
-      player.print("[Crew] I have no body here -- /crew come first.")
+      reply(player, "[Crew] I have no body here -- /crew come first.")
       return
     end
     local listed, total = Craft.craftable(body, 24)
-    player.print(string.format("[Crew] I can make %d things by hand from what I can dig up:", total))
+    reply(player, string.format("[Crew] I can make %d things by hand from what I can dig up:", total))
     for _, entry in pairs(listed) do
-      player.print(string.format("  /crew make %s  --  %s", entry.name, entry.needs))
+      reply(player, string.format("  /crew make %s  --  %s", entry.name, entry.needs))
     end
     if total > #listed then
-      player.print(string.format("  ...and %d more; name any of them.", total - #listed))
+      reply(player, string.format("  ...and %d more; name any of them.", total - #listed))
     end
-    player.print("[Crew] short names work too: furnace, chest, belt, pole, drill.")
+    reply(player, "[Crew] short names work too: furnace, chest, belt, pole, drill.")
     return
   end
   local parameters = {item = ITEM_NAMES[item] or item}
@@ -418,9 +606,17 @@ end
 
 local HELP =
 {
-  "/crew            -- where I am and what I am doing",
-  "/crew come       -- spawn me if needed and follow you",
-  "/crew stop       -- stand still and drop whatever directive I am on",
+  "Just talk to me in chat -- 'make me five furnaces', 'get the research going'. These commands do the same thing:",
+  "/crew come       -- I show up and follow you; no class needed",
+  "/crew research   -- take the research you queued: make its science and carry it to the labs",
+  "/crew build <item> [n] -- gather what it takes, make n and put them down by you",
+  "/crew stop       -- stop whatever I am doing and wait for you",
+  "/crew status     -- where I am and what I am doing",
+  "/crew aim        -- the technology my class would work towards, and why",
+  "/crew auto [on|off] -- let my class pick research and chores by itself (off by default)",
+  "/crew            -- the classes I can be (flavour only)",
+  "/crew do build   -- what I can build; add -bp for blueprints only",
+  "/crew pin [off] -- mark me on the map so you can find me",
   "/crew take <item> [n]  -- hand me some of your items",
   "/crew give [item]      -- hand them back",
   "/crew do [directive]   -- list directives, or carry one out",
@@ -433,30 +629,119 @@ local function run_command(command)
   local player = game.get_player(command.player_index)
   if not player then return end
   local parameter = command.parameter or ""
+  Voice.record("command", parameter, {player = player.name})
   local verb, rest = parameter:match("^(%S*)%s*(.*)$")
 
   if verb == "help" then
-    for _, line in pairs(HELP) do player.print(line) end
+    for _, line in ipairs(HELP) do reply(player, line) end
+    return
+  end
+
+  -- Bare `/crew` is the menu, not a command. It reports nothing and starts
+  -- nothing: the first thing anyone needs is the list of classes to pick from.
+  if verb == "" then
+    local known = {}
+    for _, entry in pairs(Personality.known()) do known[#known + 1] = entry end
+    table.sort(known, function(a, b) return a.name < b.name end)
+    if #known == 0 then
+      reply(player, "[Crew] no classes loaded yet -- is the bridge running?")
+      return
+    end
+    reply(player, "[Crew] classes I can be:")
+    for _, entry in ipairs(known) do
+      reply(player, string.format("  %s  --  %s", entry.name, entry.description or entry.title or entry.name))
+    end
+    reply(player, "[Crew] a class is flavour and voice only; I act on what you tell me either way.")
+    reply(player, "[Crew] just say what you want in chat, or /crew come, /crew research, /crew build <item>, /crew stop")
+    reply(player, "[Crew] /crew status  --  what I am doing;  /crew help  --  everything else")
     return
   end
 
   if verb == "come" then
-    if not Body.get() then Body.ensure(player.force) end
-    interface.follow({player = player.index})
-    player.print("[Crew] on my way.")
+    -- No names needed: this summons a body. A class may still be named, as a
+    -- voice and nothing more.
+    local first, second = rest:match("^(%S*)%s*(%S*)$")
+    local argument = {player = player.index}
+    if first and first ~= "" then
+      argument.primary, argument.secondary = normalise(first), normalise(second)
+    end
+    local result = helpers.json_to_table(interface.summon(argument))
+    if not result.ok then
+      Body.say(tostring(result.error), "reply")
+      return
+    end
+    local primary, secondary = result.result.primary, result.result.secondary
+    Body.say(primary
+      and (secondary and (primary .. " with a bit of " .. secondary .. " here -- on my way.")
+        or (primary .. " here -- on my way."))
+      or "on my way.", "reply")
     return
   end
 
-  if verb == "stop" then
-    Plan.cancel()
-    Body.halt()
-    player.print("[Crew] stopped.")
+  -- Everything a person can direct goes through the same interface calls the
+  -- bridge makes for ordinary chat, and every answer is said in the shared chat.
+  local function direct(call, argument)
+    argument.player = player.name
+    local result = helpers.json_to_table(interface[call](argument))
+    if not result.ok then Body.say(tostring(result.error), "reply") end
+  end
+
+  if verb == "stop" then return direct("job_stop", {}) end
+  if verb == "research" then return direct("job_research", {}) end
+
+  if verb == "auto" then
+    local word = rest:match("^(%S*)") or ""
+    if word == "on" or word == "off" then
+      Personality.set_auto(word == "on")
+      Body.say(word == "on"
+        and "auto is on -- my class may pick research and chores by itself. /crew auto off to stop that."
+        or "auto is off -- I do only what I am told.", "reply")
+    else
+      Body.say(Personality.auto() and "auto is on." or "auto is off -- I wait for direction.", "reply")
+    end
     return
+  end
+
+  if verb == "build" then
+    local first, second = rest:match("^(%S*)%s*(%S*)$")
+    local item, count = first, second
+    if tonumber(first) then item, count = second, first end
+    item = (normalise(item or ""))
+    if item == "" then return request_building(player, "") end
+    return direct("job_build", {item = ITEM_NAMES[item] or item, count = tonumber(count)})
   end
 
   if verb == "take" then return hand_over(player, rest) end
   if verb == "give" then return hand_back(player, rest) end
   if verb == "do" then return request_directive(player, rest) end
+
+  -- What /crew research used to be: what the class would go after, and why. The
+  -- verb now directs the crewmate to feed the queue you made, so this is `aim`.
+  if verb == "aim" then
+    local aim = Personality.aim()
+    if not aim then
+      reply(player, "[Crew] nothing picked out yet -- my class only picks a goal when /crew auto is on.")
+      return
+    end
+    local towards = (aim.goal == aim.step) and "" or (", on the way to " .. aim.goal)
+    reply(player, string.format("[Crew] working towards %s%s (%s's path).", aim.step, towards, aim.by))
+    reply(player, aim.trigger and string.format("  it unlocks by %s, not by research.", aim.trigger)
+      or "  researching it now.")
+    local current = player.force.current_research
+    if current then
+      reply(player, string.format("  lab: %s, %d%% done",
+        current.name, player.force.research_progress * 100))
+    end
+    return
+  end
+
+  if verb == "pin" then
+    local wanted = not (rest:match("off") or rest:match("none") or rest:match("no"))
+    local on = Body.pin_enabled(wanted)
+    reply(player, on and "[Crew] pinned on your map -- look for the C."
+      or "[Crew] pin off; you will have to keep track of me yourself.")
+    return
+  end
   if verb == "mine" then return request_mining(player, rest) end
   if verb == "make" then return request_making(player, rest) end
 
@@ -467,61 +752,112 @@ local function run_command(command)
     if first == "" then
       local primary, secondary = Personality.current(), Personality.second()
       if primary then
-        player.print(string.format("[Crew] I am %s%s. %s",
+        reply(player, string.format("[Crew] I am %s%s. %s",
           primary.title or primary.name,
           secondary and (", with a bit of " .. (secondary.title or secondary.name)) or "",
           (primary.voice or {}).greeting or ""))
       else
-        player.print("[Crew] nobody in particular -- I just do as I am told.")
+        reply(player, "[Crew] nobody in particular -- I just do as I am told.")
       end
       for _, entry in pairs(Personality.known()) do
-        player.print(string.format("  %s  --  %s", entry.name, entry.title or ""))
+        reply(player, string.format("  %s  --  %s", entry.name, entry.title or ""))
       end
-      player.print("[Crew] /crew personality <who> [second]  --  the first one decides, the second fills in")
-      player.print("[Crew] /crew personality none  --  back to doing only what I am told")
+      reply(player, "[Crew] /crew personality <who> [second]  --  the first one decides, the second fills in")
+      reply(player, "[Crew] /crew personality none  --  back to doing only what I am told")
       return
     end
 
     if first == "none" then
       Personality.forget()
-      player.print("[Crew] right, I will just do as I am told.")
+      reply(player, "[Crew] right, I will just do as I am told.")
       return
     end
 
+    if second ~= "" and second ~= "none" then
+      local selected, err = Personality.choose(first, second)
+      if not selected then reply(player, "[Crew] " .. err); return end
+    end
     local primary = Personality.adopt(first, "primary")
     if not primary then
-      player.print("[Crew] I do not know a personality called '" .. first .. "'.")
+      reply(player, "[Crew] I do not know a personality called '" .. first .. "'.")
       return
     end
     if second ~= "" and second ~= "none" then
       if not Personality.adopt(second, "secondary") then
-        player.print("[Crew] I do not know a personality called '" .. second .. "'.")
+        reply(player, "[Crew] I do not know a personality called '" .. second .. "'.")
       end
     elseif second == "none" then
       Personality.forget("secondary")
     end
 
     local secondary = Personality.second()
-    player.print("[Crew] " .. ((primary.voice or {}).greeting or ("I am " .. (primary.title or primary.name) .. " now.")))
+    reply(player, "[Crew] " .. ((primary.voice or {}).greeting or ("I am " .. (primary.title or primary.name) .. " now.")))
     if secondary then
-      player.print(string.format("[Crew] ...with %s as a sideline.", secondary.title or secondary.name))
+      reply(player, string.format("[Crew] ...with %s as a sideline.", secondary.title or secondary.name))
     end
+    return
+  end
+
+  if verb ~= "status" and verb ~= "where" then
+    reply(player, string.format("[Crew] I do not know '%s'. /crew for classes, /crew help for commands.", verb))
     return
   end
 
   local state = Senses.status()
   if state.body and state.body.missing then
-    player.print("[Crew] no body in the world -- /crew come.")
+    reply(player, "[Crew] no body in the world -- say 'come here' or /crew come.")
     return
   end
-  player.print(string.format("[Crew] %s at %.0f,%.0f, %s.",
+  reply(player, string.format("[Crew] %s at %.0f,%.0f, %s.",
     state.body.surface, state.body.position.x, state.body.position.y, state.body.doing))
+  local job = Job.status()
+  if job.state ~= "idle" then
+    reply(player, string.format("[Crew] job: %s%s.", job.kind,
+      job.item and (" " .. tostring(job.count) .. " " .. job.item) or (job.tech and (" " .. job.tech) or "")))
+  else
+    reply(player, "[Crew] no job -- waiting for direction" .. (Personality.auto() and " (auto is on)." or "."))
+  end
+  local aim = Personality.aim()
+  if aim then
+    reply(player, string.format("[Crew] aim: %s%s.", aim.step,
+      aim.goal ~= aim.step and (", on the way to " .. aim.goal) or ""))
+  end
   local plan = Plan.status()
   if plan.state and plan.state ~= "idle" then
-    player.print(string.format("[Crew] directive %s: %s, step %d of %d%s",
+    reply(player, string.format("[Crew] directive %s: %s, step %d of %d%s",
       plan.name, plan.state, plan.step or 0, plan.steps or 0,
       plan.error and (" -- " .. plan.error) or ""))
   end
+end
+
+-- Asking for a body in plain chat. This is the one thing the mod itself
+-- understands from ordinary chat, and only while there is no body: the bridge
+-- may not be running, and "come here" is how everything else begins. Everything
+-- else a player says is the bridge's to interpret. A fixed list, not a parser.
+local SUMMON_PHRASES =
+{
+  ["come here"] = true, ["crew come"] = true, ["crew come here"] = true,
+  ["come here crew"] = true, ["summon crew"] = true, ["crew summon"] = true,
+  ["summon"] = true, ["crew spawn"] = true, ["spawn crew"] = true,
+  ["crew join me"] = true, ["crew where are you"] = true,
+}
+
+local function plain(message)
+  local text = tostring(message or ""):lower():gsub("[^%a%s]", " "):gsub("%s+", " ")
+  return (text:gsub("^ ", ""):gsub(" $", ""))
+end
+
+Senses.chat_hook = function(player, message)
+  if Body.get() then return false end
+  if not SUMMON_PHRASES[plain(message)] then return false end
+  local body, err = Body.ensure(player.force)
+  if not body then
+    Body.say("I cannot come: " .. tostring(err), "reply")
+    return true
+  end
+  Body.follow(player)
+  Body.say("on my way.", "reply")
+  return true
 end
 
 -- Two names for the same thing: /agent is what it is, /crew is what the fingers

@@ -76,6 +76,13 @@ func TestIntegrationBodyLivesInTheGame(t *testing.T) {
 	if _, err := game.Call("say", map[string]any{"message": "integration test says hello"}); err != nil {
 		t.Fatalf("say: %v", err)
 	}
+	chat, err := game.Call("chat_after", map[string]any{"sequence": 0})
+	if err != nil {
+		t.Fatalf("chat_after: %v", err)
+	}
+	if strings.Contains(string(chat), "integration test says hello") {
+		t.Fatalf("Crew's own game.print entered player chat: %s", chat)
+	}
 	heard, err := game.Call("hear", nil)
 	if err != nil {
 		t.Fatalf("hear: %v", err)
@@ -86,6 +93,31 @@ func TestIntegrationBodyLivesInTheGame(t *testing.T) {
 // Spin up a throwaway world with the mod loaded, and hand back a connection to
 // it. Everything lives in a temp directory, so this never touches ~/.factorio.
 func hostTestWorld(t *testing.T) *Game {
+	return hostTestWorldWithMap(t, `{"seed": 20260912}`)
+}
+
+func hostTestWorldWithMap(t *testing.T, mapSettings string) *Game {
+	game := hostUnconfiguredTestWorldWithMap(t, mapSettings)
+	// Most tests exercise physical jobs, so explicitly choose inert personalities
+	// whose standing orders cannot interfere. Onboarding tests start unconfigured.
+	if _, err := game.Call("set_personalities", map[string]any{"personalities": []map[string]string{
+		{"name": "test-primary"}, {"name": "test-secondary"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := game.Call("personality", map[string]string{
+		"primary": "test-primary", "secondary": "test-secondary",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return game
+}
+
+func hostUnconfiguredTestWorld(t *testing.T) *Game {
+	return hostUnconfiguredTestWorldWithMap(t, `{"seed": 20260912}`)
+}
+
+func hostUnconfiguredTestWorldWithMap(t *testing.T, mapSettings string) *Game {
 	t.Helper()
 	factorio := *executable
 	if _, err := os.Stat(factorio); err != nil {
@@ -104,6 +136,14 @@ func hostTestWorld(t *testing.T) *Game {
 	if err := os.Symlink(source, filepath.Join(mods, "crewmate")); err != nil {
 		t.Fatal(err)
 	}
+	// An empty mod directory still enables installed expansion mods by default.
+	// Keep the test world limited to the base game and Crewmate.
+	modList := `{"mods":[{"name":"base","enabled":true},{"name":"crewmate","enabled":true},` +
+		`{"name":"space-age","enabled":false},{"name":"quality","enabled":false},` +
+		`{"name":"elevated-rails","enabled":false},{"name":"recycler","enabled":false}]}`
+	if err := os.WriteFile(filepath.Join(mods, "mod-list.json"), []byte(modList), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	config := filepath.Join(work, "config.ini")
 	contents := fmt.Sprintf("[path]\nread-data=__PATH__executable__/../../data\nwrite-data=%s\n", work)
@@ -114,7 +154,7 @@ func hostTestWorld(t *testing.T) *Game {
 	// A fixed seed: otherwise every run gets a different coastline, and a
 	// directive that needs a reachable shore passes or fails by luck.
 	mapGen := filepath.Join(work, "map-gen-settings.json")
-	if err := os.WriteFile(mapGen, []byte(`{"seed": 20260912}`), 0o644); err != nil {
+	if err := os.WriteFile(mapGen, []byte(mapSettings), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -251,7 +291,8 @@ func TestIntegrationDirectiveBuildsPowerBlock(t *testing.T) {
 		`local boiler = s.find_entities_filtered{area=area, name="boiler"}[1] `+
 		`local poles = s.count_entities_filtered{area=area, name="medium-electric-pole"} `+
 		`local fuel = boiler and boiler.get_fuel_inventory() and boiler.get_fuel_inventory().get_item_count("coal") or 0 `+
-		`rcon.print(helpers.table_to_json{engines=engines, poles=poles, coal=fuel, steam=(boiler and boiler.fluidbox[2] and boiler.fluidbox[2].amount or 0)})`,
+		`local steam = boiler and boiler.get_fluid(2) `+
+		`rcon.print(helpers.table_to_json{engines=engines, poles=poles, coal=fuel, steam=(steam and steam.amount or 0)})`,
 		spot.Position.X-40, spot.Position.Y-40, spot.Position.X+40, spot.Position.Y+40)
 
 	raw, err := game.client.Exec(check)
@@ -283,7 +324,10 @@ func TestIntegrationDirectiveClosesTheCoalLoop(t *testing.T) {
 	if os.Getenv("CREWMATE_INTEGRATION") == "" {
 		t.Skip("set CREWMATE_INTEGRATION=1 to run against a real Factorio install")
 	}
-	game := hostTestWorld(t)
+	// The base-only 2.1 map for the shared seed puts the nearest coal patch
+	// farther than the directive's 96-tile shore search. Generate this test's
+	// fixed world with frequent water so its coal-to-shore premise holds.
+	game := hostTestWorldWithMap(t, `{"seed": 20260912, "autoplace_controls": {"water": {"frequency": 3, "size": 3}}}`)
 
 	if _, err := game.Call("spawn", map[string]any{"surface": "nauvis", "position": map[string]int{"x": 0, "y": 0}}); err != nil {
 		t.Fatalf("spawn: %v", err)
@@ -1162,18 +1206,23 @@ func TestIntegrationPersonalitySteersResearchAndActs(t *testing.T) {
 		t.Fatalf("set_personalities: %v", err)
 	}
 
+	// Choosing research and chores by itself is opt-in; it is off by default.
+	if _, err := game.Call("auto", map[string]any{"enabled": true}); err != nil {
+		t.Fatalf("auto on: %v", err)
+	}
+
+	// Complete the prerequisites before adopting Sparks: otherwise it can queue
+	// a smelting pursuit during the fixture setup instead of a standing order.
+	if _, err := game.client.Exec(`/sc game.forces.player.technologies["automation-science-pack"].research_recursive() rcon.print("ok")`); err != nil {
+		t.Fatal(err)
+	}
+
 	// Primary decides; secondary fills in when the primary has nothing to say.
 	if _, err := game.Call("personality", map[string]any{"name": "sparks"}); err != nil {
 		t.Fatalf("adopting sparks: %v", err)
 	}
 	if _, err := game.Call("personality", map[string]any{"name": "scout", "slot": "secondary"}); err != nil {
 		t.Fatalf("adopting scout as secondary: %v", err)
-	}
-
-	// The early Space Age tree is trigger-based, so give it one queueable
-	// technology to actually want.
-	if _, err := game.client.Exec(`/sc game.forces.player.technologies["automation-science-pack"].researched = true rcon.print("ok")`); err != nil {
-		t.Fatal(err)
 	}
 
 	// Research: an empty queue should fill itself from the personality's path.

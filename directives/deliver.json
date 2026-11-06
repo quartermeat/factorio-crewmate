@@ -1,0 +1,36 @@
+{
+  "name": "deliver",
+  "title": "Carry something to a machine",
+  "description": "Walk to the nearest machine of a kind -- a lab, say -- and put what I am carrying into it, from my own pockets and within my own reach. Used to carry science packs to the labs.",
+  "parameters": {
+    "item": {
+      "default": "automation-science-pack",
+      "description": "what to hand over, by its internal name"
+    },
+    "into": {
+      "default": "lab",
+      "description": "the kind of machine to put it into"
+    },
+    "count": {
+      "default": 10,
+      "description": "how many"
+    },
+    "reach": {
+      "default": 512,
+      "description": "how far to look for the machine"
+    }
+  },
+  "steps": [
+    {
+      "do": "insert",
+      "into": "$into",
+      "item": "$item",
+      "count": "$count",
+      "radius": "$reach"
+    },
+    {
+      "do": "say",
+      "message": "delivered."
+    }
+  ]
+}

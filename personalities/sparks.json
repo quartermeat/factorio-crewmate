@@ -1,13 +1,11 @@
 {
   "name": "sparks",
   "title": "Sparks",
-  "description": "Wants the lights on. Keeps coal in its pockets, volunteers to build the steam block, and pushes the research that leads to electric mining.",
+  "description": "Wants the lights on. A voice and a bias only: it waits to be told, and only with /crew auto on does it keep coal in its pockets and push the research that leads to electric mining.",
   "research_path": [
     "steam-power",
-    "electronics",
-    "automation",
-    "electric-energy-distribution-1",
-    "logistics"
+    "electric-mining-drill",
+    "electric-energy-distribution-1"
   ],
   "standing_orders": [
     {

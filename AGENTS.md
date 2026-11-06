@@ -42,6 +42,72 @@ directive format cannot express, say so rather than inventing machinery for it.
 orders, nothing else. Two slots, primary and secondary, and the primary is read
 first everywhere. Adding a personality must never mean adding Lua.
 
+A `research_path` is a list of **ambitions, not steps**. Name where the class is
+going -- Sparks wants electric mining and substations -- and the mod works out
+each next technology by walking down from the destination to the first thing
+researchable now. Listing the intermediate steps by hand is redundant and goes
+stale the moment the tech tree changes under it.
+**A personality is never required to act.** Summoning needs no primary and no
+secondary: `/crew come` with no names, a plain-chat "come here", the remote
+`summon` and `spawn` calls, and the automatic respawn all bring a body with none
+chosen, and every direction (build, research, stop) works the same without one. A
+class may be named -- `/crew come <primary>` or `<primary> <secondary>` -- and then
+both slots are validated together before either changes, so a typo is refused and
+leaves the previous choice alone. A secondary without a primary is refused.
+
+**The crewmate does nothing by itself.** After a summon there are no standing
+orders, no volunteered directives, no automatic starts, and no change to the
+research queue. Everything a personality does unprompted -- steering research,
+standing orders, tagging along between jobs -- sits behind `Personality.auto()`,
+off by default and switched with `/crew auto on|off` (the `auto` remote call). Do
+not add a new unprompted behaviour outside that gate. Only a player's direction
+starts work, and a finished or stopped job leaves the crewmate standing where it is.
+
+Running one alone is the way to test a class under auto: with a secondary riding
+along, its standing orders spend the downtime too, and a Sparks whose downtime goes
+on surveying is not the Sparks being tested.
+
+Downtime is the personality's to spend. Waiting on a furnace is dead time, and
+the right thing to do with it is make the goal arrive sooner -- `smelt` builds
+its second oven during the first one's burn rather than standing next to it.
+
+## Directing it: jobs and chat
+
+Direction arrives two ways that end in the same code. A player types ordinary
+chat, or `/crew research`, `/crew build <item> [n]`, `/crew stop`; both reach the
+remote calls `job_research`, `job_build` and `job_stop`. Never give the typed path
+logic the chat path lacks.
+
+`mod/script/job.lua` is the whole of it, and it is deliberately thin: it works out
+what is still missing with `Craft.requirements`, asks the bridge for the existing
+`smelt`, `make`, `build` and `deliver` directives through the normal request queue,
+and looks again when each ends. It is not a planner and must not become one; reuse
+`plan.lua`, `craft.lua`, `hands.lua` and the directives. A job uses what the body
+carries and what it digs and smelts itself, never a player's chest. When an input
+cannot be had by hand or a recipe is locked it says exactly what and stops. It never
+adds to or reorders the research queue. Everything a job says goes to the shared
+chat (`Body.say` with kind `reply`), on changes of state only -- not a private
+`/crew` reply, and not just the log.
+
+The bridge reads chat (`chat.go`) even with no body, and the thing that turns words
+into direction is a swappable `Brain` (`brain.go`: `serve -brain ollama|claude|codex`).
+All brains share one prompt and one strict JSON contract, validated in `decision.go`:
+the intent from an allowlist, `item` a real recipe name, `count` clamped, anything
+else rejected. This is the single place a model may cause an action; keep it that
+way. Free-form model text reaches only `say`, and nothing from a model reaches
+`exec`, a directive file or a directive parameter beyond the validated item and
+count. Chat is untrusted input: it is quoted as data in the prompt, and only a
+player's message ever counts, never Crew's own output. `claude` and `codex` are
+one-shot calls with no tools, read-only, in an empty scratch directory, without the
+RCON password.
+
+The model only turns words into a job. Running the job never needs it: once started,
+a job is scripted loops in the game, and it carries on if the brain goes away.
+
+Plain chat starting "crew" + research/build/stop/come is parsed before the model
+(`ParseDirect`), so direction works with the model down. A brain that fails is said
+once in chat, not once per message.
+
 ## Ordered lists need ipairs
 
 `pairs()` has no defined order. Anywhere "first" means something -- the primary
@@ -86,6 +152,18 @@ mod state goes through `remote.call("crewmate", ...)`, tests included. This cost
 an hour if you learn it the hard way.
 
 ## Testing
+
+**For now: every server start is a new world.** Run `bridge/crewmate serve` with
+no `-save` at all, including when restarting to pick up a mod edit. It creates a
+unique session save and leaves previous worlds untouched, so nothing is lost by
+starting over. Resuming a world hides exactly the bugs a play test is for --
+first-summon gates, migrations, on-first-tick work and anything that only runs
+once never get exercised on a save that already went through them.
+
+This is the current standing practice rather than a permanent rule; until it is
+lifted, do not pass `-save` even to preserve progress someone was in the middle
+of. Never reset an active play session on a timer; mod-watch reloads should keep
+the session's current progress.
 
     cd bridge && go test ./...
     CREWMATE_INTEGRATION=1 go test -run Integration -v

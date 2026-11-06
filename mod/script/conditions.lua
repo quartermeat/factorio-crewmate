@@ -29,7 +29,29 @@ CONDITIONS.exists = function(plan, body, test)
     force = body.force,
   }
   if test.at_least then return found >= test.at_least, tostring(found) end
+  -- The negative form, so a directive can say "build one unless there is one".
+  if test.at_most then return found <= test.at_most, tostring(found) end
   return found > 0, tostring(found)
+end
+
+-- What the machines nearby are holding. "My pockets are empty" is not the same
+-- question as "there is nothing left to smelt": with a furnace part way through
+-- a batch, refilling pockets means walking to the ore patch and back while the
+-- burn it already has would have finished on its own.
+CONDITIONS.machine = function(plan, body, test)
+  local total = 0
+  for _, machine in ipairs(body.surface.find_entities_filtered
+  {
+    name = test.entity,
+    position = body.position,
+    radius = test.within or 32,
+    force = body.force,
+  }) do
+    if test.item then total = total + machine.get_item_count(test.item) end
+  end
+  if test.at_least then return total >= test.at_least, tostring(total) end
+  if test.at_most then return total <= test.at_most, tostring(total) end
+  return total > 0, tostring(total)
 end
 
 CONDITIONS.resource_within = function(plan, body, test)

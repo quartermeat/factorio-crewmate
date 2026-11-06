@@ -85,12 +85,47 @@ func tools() []Tool {
 		},
 		{
 			Name:        "crew_spawn",
-			Description: "Put a body in the world, next to a connected player by default. Replaces any existing body.",
+			Description: "Put a body in the world, next to a connected player by default. No personality is needed; a primary (and optionally a different secondary) may be named as a voice and is validated together. Replaces any existing body.",
 			InputSchema: object(map[string]any{
-				"player":  text("player name to spawn beside"),
-				"surface": text("surface name, default nauvis"),
+				"primary":   text("optional primary personality name; flavour and voice only"),
+				"secondary": text("optional different secondary personality name"),
+				"player":    text("player name to spawn beside"),
+				"surface":   text("surface name, default nauvis"),
 			}),
 			Call: "spawn",
+		},
+		{
+			Name: "crew_build",
+			Description: "Direct the crewmate to build something: it works out the recipe tree, uses what it carries, hand-mines raw inputs, " +
+				"smelts what needs smelting, crafts the rest and places the result next to the player. Never takes from chests. " +
+				"Refuses up front, saying exactly what is missing, if an input cannot be had by hand or the recipe is locked. " +
+				"Returns immediately; the crewmate reports progress in game chat. Same call as chat or /crew build.",
+			InputSchema: object(map[string]any{
+				"item":   text("recipe name, e.g. stone-furnace"),
+				"count":  number("how many, default 1"),
+				"player": text("player name to place the result beside"),
+			}, "item"),
+			Call: "job_build",
+		},
+		{
+			Name: "crew_research",
+			Description: "Direct the crewmate to feed the research the player already queued: it makes the science packs still needed from raw materials " +
+				"and carries them to the labs. It never adds to or reorders the queue; with nothing queued or no lab it says so and waits.",
+			InputSchema: object(map[string]any{"player": text("player who asked")}),
+			Call:        "job_research",
+		},
+		{
+			Name:        "crew_stop",
+			Description: "Interrupt whatever job or directive the crewmate is on. It stands still and waits for direction.",
+			InputSchema: object(map[string]any{}),
+			Call:        "job_stop",
+		},
+		{
+			Name: "crew_auto",
+			Description: "Whether the crewmate's personality may choose research and chores by itself. Off by default: it waits for direction. " +
+				"Pass enabled to change it; omit to read it.",
+			InputSchema: object(map[string]any{"enabled": map[string]any{"type": "boolean", "description": "true to let it act unprompted"}}),
+			Call:        "auto",
 		},
 		{
 			Name:        "crew_walk_to",

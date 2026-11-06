@@ -49,6 +49,35 @@ function Hands.carrying(body, item)
   return inventory.get_item_count(item)
 end
 
+-- Where to put something when the directive does not say. Hand-written
+-- coordinates cannot know what the ground looks like on a map generated after
+-- the directive was written, so a step may leave them out and ask for "next to
+-- me" instead. The engine's own search rings outward from the body, so the
+-- first spot it offers is the nearest one that fits; it is then checked exactly
+-- the way a manual build is, and for reach, because a position the body cannot
+-- touch is no use to it.
+-- Searches well past arm's length on purpose. Standing in a forest, every tile
+-- within build reach has a tree in it, and refusing to look further meant the
+-- step retried until it timed out and took the whole directive down with it.
+-- The body can walk; the step approaches whatever this returns.
+local SPOT_SEARCH = 24
+
+function Hands.free_spot(body, entity_name, direction, around)
+  local surface = body.surface
+  local spot = surface.find_non_colliding_position(entity_name, around or body.position, SPOT_SEARCH, 0.5)
+  if spot and surface.can_place_entity
+  {
+    name = entity_name,
+    position = spot,
+    direction = direction,
+    force = body.force,
+    build_check_type = defines.build_check_type.manual,
+  } then
+    return spot
+  end
+  return nil, string.format("nowhere clear within %d tiles to put a %s", SPOT_SEARCH, entity_name)
+end
+
 function Hands.place(body, argument)
   local position = {x = argument.x, y = argument.y}
   local direction = Hands.direction(argument.direction)
@@ -125,6 +154,27 @@ end
 
 -- Wires two poles together. Copper wire between poles is free in the sense that
 -- the game does not charge for it either.
+-- The other half of insert. A furnace fills its output slot and, until now,
+-- nothing ever emptied it: ore went in, plates accumulated, and the body walked
+-- away from the thing it had been waiting for.
+function Hands.take(body, argument)
+  local target = argument.entity
+  if not (target and target.valid) then return nil, "there is nothing here to take from" end
+  local source = target.get_output_inventory()
+  if not source then return nil, target.name .. " keeps nothing I can take" end
+  local item = argument.item
+  if not item then return nil, "take what?" end
+  local available = source.get_item_count(item)
+  if available == 0 then
+    return nil, string.format("%s has no %s ready yet", target.name, item)
+  end
+  local wanted = math.min(available, argument.count or available)
+  local moved = body.get_main_inventory().insert{name = item, count = wanted}
+  if moved == 0 then return nil, "my pockets are full" end
+  source.remove{name = item, count = moved}
+  return target, nil, moved
+end
+
 function Hands.connect(body, argument)
   local first = body.surface.find_entities_filtered
   {
@@ -210,12 +260,19 @@ end
 -- hands back nothing to check. Doing it by hand also removes the question of
 -- where the game would have centred the blueprint -- every entity is positioned
 -- relative to the anchor entity, which goes exactly where it was asked to.
-function Hands.stamp_aligned(body, argument)
+-- Where every piece of a blueprint would land when the anchor entity goes on a
+-- chosen spot, and whether all of it fits. Nothing is created. This is the one
+-- place that answers "does the whole layout fit here", so choosing a site and
+-- stamping it cannot disagree: a pump that fits on its own is no use if the pole
+-- standing beside it lands in the water.
+function Hands.plan_stamp(body, argument)
   local surface = body.surface
   local wanted = {x = argument.x, y = argument.y}
   local facing = Hands.direction(argument.direction)
 
-  local entities, err = blueprint_entities(argument.blueprint)
+  -- A caller trying many spots parses the string once and passes it in.
+  local entities, err = argument.entities, nil
+  if not entities then entities, err = blueprint_entities(argument.blueprint) end
   if not entities then return nil, err end
 
   local anchor
@@ -253,6 +310,13 @@ function Hands.stamp_aligned(body, argument)
       return nil, string.format("%s does not fit at %.1f,%.1f", entry.name, entry.position.x, entry.position.y)
     end
   end
+  return planned
+end
+
+function Hands.stamp_aligned(body, argument)
+  local surface = body.surface
+  local planned, why = Hands.plan_stamp(body, argument)
+  if not planned then return nil, why end
 
   local ghosts = {}
   for _, entry in ipairs(planned) do
@@ -270,6 +334,10 @@ function Hands.stamp_aligned(body, argument)
     ghosts[#ghosts + 1] = ghost
   end
   return Hands.shopping_list(ghosts)
+end
+
+function Hands.blueprint_layout(blueprint)
+  return blueprint_entities(blueprint)
 end
 
 -- What a blueprint would cost, read straight out of the blueprint: no ghosts, no

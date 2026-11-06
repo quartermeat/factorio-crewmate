@@ -18,12 +18,12 @@ import (
 	"time"
 )
 
-const version = "0.12.1"
+const version = "0.15.0"
 
 var (
 	address       = flag.String("rcon", "127.0.0.1:27015", "address of the game's RCON port")
 	password      = flag.String("password", "", "RCON password (default: $CREWMATE_RCON_PASSWORD)")
-	save          = flag.String("save", filepath.Join(home(), ".factorio/saves/fast-forward-fleet.zip"), "save to host, for `serve`")
+	save          = flag.String("save", "", "existing save to resume; omitted: generate a fresh session world")
 	executable    = flag.String("factorio", filepath.Join(home(), ".steam/steam/steamapps/common/Factorio/bin/x64/factorio"), "factorio executable")
 	data          = flag.String("data", filepath.Join(home(), ".local/share/factorio-crewmate"), "write-data directory for the hosted server")
 	mods          = flag.String("mods", filepath.Join(home(), ".factorio/mods"), "mod directory the server loads")
@@ -32,6 +32,11 @@ var (
 	gamePort      = flag.Int("port", 34197, "UDP port the game itself listens on; change it to host a second world")
 	directives    = flag.String("directives", defaultDirectives(), "directory of directive files")
 	personalities = flag.String("personalities", filepath.Join(filepath.Dir(defaultDirectives()), "personalities"), "directory of personality files")
+	chat          = flag.Bool("chat", true, "read player chat and act on it, replying in game chat")
+	brainKind     = flag.String("brain", "ollama", "what reads the chat: ollama, claude or codex")
+	chatModel     = flag.String("chat-model", "qwen3-coder:30b", "model for -brain ollama (claude and codex use their own default unless -brain-model is set)")
+	brainModel    = flag.String("brain-model", "", "optional model name passed to the claude or codex CLI")
+	chatURL       = flag.String("chat-url", "http://127.0.0.1:11434", "Ollama server URL, for -brain ollama")
 )
 
 func home() string {
@@ -76,7 +81,8 @@ func secret() string {
 func usage() {
 	fmt.Fprintf(os.Stderr, `crewmate %s -- a bridge between an agent and a running Factorio game.
 
-  crewmate serve          host the save as a server with RCON open, so a client can join it
+  crewmate serve          generate and host a fresh session world with RCON open
+  crewmate serve -save <path>   resume an existing world explicitly
   crewmate serve -fresh   generate a new world first, keeping the old one alongside
   crewmate stop           stop the server this bridge started, and nothing else
   crewmate serve -watch mod   the same, restarting on every mod edit
@@ -280,7 +286,30 @@ func serve() error {
 	if secret() == "" {
 		return fmt.Errorf("no RCON password; set CREWMATE_RCON_PASSWORD or pass -password")
 	}
-	if *fresh {
+	// A mistyped -brain fails here, before a world is generated or a server started.
+	var brain Brain
+	if *chat {
+		model := *brainModel
+		if *brainKind == "ollama" {
+			model = *chatModel
+		}
+		var err error
+		if brain, err = NewBrain(*brainKind, model, *chatURL); err != nil {
+			return err
+		}
+	}
+	// Refuse a second host before generating a world or changing shared config.
+	listener, err := net.Listen("tcp", *address)
+	if err != nil {
+		return fmt.Errorf("%s is already in use -- another server is probably still running: %w", *address, err)
+	}
+	listener.Close()
+	world, generate, err := sessionWorld(*data, *save, *fresh)
+	if err != nil {
+		return err
+	}
+	*save = world
+	if generate {
 		if err := newWorld(config(), *save); err != nil {
 			return err
 		}
@@ -303,14 +332,6 @@ func serve() error {
 	}
 
 	port := strings.TrimPrefix(*address, "127.0.0.1:")
-	// Factorio logs that it started the RCON interface whether or not the bind
-	// succeeded, so a second server on the same port looks healthy while every
-	// command quietly goes to the first one. Refuse to start instead.
-	listener, err := net.Listen("tcp", *address)
-	if err != nil {
-		return fmt.Errorf("%s is already in use -- another server is probably still running: %w", *address, err)
-	}
-	listener.Close()
 	arguments := []string{
 		"--start-server", *save,
 		"--config", config,
@@ -334,7 +355,7 @@ func serve() error {
 	rememberPid(game.Process.Pid)
 	defer os.Remove(pidFile())
 	fmt.Fprintf(os.Stderr, "crewmate: hosting %s (pid %d), rcon on %s; join at 127.0.0.1\n",
-		filepath.Base(*save), game.Process.Pid, *address)
+		*save, game.Process.Pid, *address)
 
 	// Watch for directives asked for from inside the game, for as long as the
 	// server is up.
@@ -342,6 +363,10 @@ func serve() error {
 	defer close(stopDaemon)
 	daemon := &Daemon{Address: *address, Password: secret(), Directives: *directives, Personalities: *personalities}
 	go daemon.Run(stopDaemon)
+	if brain != nil {
+		fmt.Fprintf(os.Stderr, "crewmate: chat brain: %s\n", brain.Name())
+		go (&ChatDaemon{Address: *address, Password: secret(), Brain: brain}).Run(stopDaemon)
+	}
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
@@ -445,6 +470,23 @@ func snapshot(directory string) map[string]time.Time {
 
 func config() string {
 	return filepath.Join(*data, "config.ini")
+}
+
+// Each invocation gets an unused directory. Explicit saves resume unchanged;
+// watcher restarts reuse the selected path rather than choosing another world.
+func sessionWorld(directory, requested string, fresh bool) (string, bool, error) {
+	if requested != "" {
+		return requested, fresh, nil
+	}
+	sessions := filepath.Join(directory, "sessions")
+	if err := os.MkdirAll(sessions, 0o755); err != nil {
+		return "", false, err
+	}
+	path, err := os.MkdirTemp(sessions, time.Now().Format("2006-01-02-150405-"))
+	if err != nil {
+		return "", false, err
+	}
+	return filepath.Join(path, "world.zip"), true, nil
 }
 
 func writeConfig() error {

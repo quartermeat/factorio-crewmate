@@ -68,9 +68,13 @@ func (d *Daemon) publishCatalogue(game *Game) error {
 	listed := make([]map[string]any, 0, len(known))
 	for _, directive := range known {
 		listed = append(listed, map[string]any{
-			"name":     directive.Name,
-			"title":    directive.Title,
-			"requires": directive.Requires,
+			"name":  directive.Name,
+			"title": directive.Title,
+			// Layout belongs in blueprints, so a directive that carries one is
+			// the kind of build to offer first; the game can say so in its list
+			// without reading a file.
+			"blueprint": directive.Blueprint != "",
+			"requires":  directive.Requires,
 		})
 	}
 	if _, err := game.Call("set_catalogue", map[string]any{"directives": listed}); err != nil {
@@ -143,6 +147,7 @@ func (d *Daemon) serve(game *Game, stop <-chan struct{}, interval time.Duration)
 			Requests []struct {
 				Directive  string         `json:"directive"`
 				Player     string         `json:"player"`
+				Standing   bool           `json:"standing"`
 				Parameters map[string]any `json:"parameters"`
 			} `json:"requests"`
 		}
@@ -150,15 +155,22 @@ func (d *Daemon) serve(game *Game, stop <-chan struct{}, interval time.Duration)
 			continue
 		}
 		for _, request := range pending.Requests {
-			if err := d.start(game, request.Directive, request.Parameters); err != nil {
+			if err := d.start(game, request.Directive, request.Parameters, request.Standing); err != nil {
+				// Deferring automatic work because something is already running
+				// is the system behaving, not a failure worth interrupting for.
+				if request.Standing && strings.Contains(err.Error(), "busy with") {
+					continue
+				}
 				fmt.Fprintf(os.Stderr, "crewmate: %s: %v\n", request.Directive, err)
-				game.Call("say", map[string]any{"message": "I cannot do that: " + err.Error()})
+				game.Call("say", map[string]any{"message": "I cannot do that: " + err.Error(), "kind": "error", "key": "request:" + request.Directive})
+				// A job waiting on this directive should hear that it will never run.
+				game.Call("job_blocked", map[string]any{"message": err.Error()})
 			}
 		}
 	}
 }
 
-func (d *Daemon) start(game *Game, name string, overrides map[string]any) error {
+func (d *Daemon) start(game *Game, name string, overrides map[string]any, automatic bool) error {
 	known, err := LoadDirectives(d.Directives)
 	if err != nil {
 		return err
@@ -176,6 +188,7 @@ func (d *Daemon) start(game *Game, name string, overrides map[string]any) error 
 	if err != nil {
 		return err
 	}
+	payload["automatic"] = automatic
 	if _, err := game.Call("run_plan", payload); err != nil {
 		return err
 	}

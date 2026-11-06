@@ -58,7 +58,7 @@ def main() -> int:
         f"  claude mcp add crewmate --scope user -- {binary} mcp\n\n"
         "The bridge reads the password from that file, so nothing secret goes in\n"
         "Claude Code's config. Then host a game:\n\n"
-        f"  {binary} serve -save ~/.factorio/saves/fast-forward-fleet.zip\n\n"
+        f"  {binary} serve\n\n"
         "and join it from the game at 127.0.0.1."
     )
     return 0
