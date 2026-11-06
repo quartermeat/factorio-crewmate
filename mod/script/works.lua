@@ -325,13 +325,16 @@ function Works.belt_line(body, argument)
   }
 
   local inserter, feed
-  for _, side in pairs(sides) do
+  for _, side in ipairs(sides) do
     local behind =
     {
       x = side.x + (side.direction == defines.direction.east and -1 or side.direction == defines.direction.west and 1 or 0),
       y = side.y + (side.direction == defines.direction.south and -1 or side.direction == defines.direction.north and 1 or 0),
     }
-    if not inserter and surface.can_place_entity
+    if not inserter and surface.count_entities_filtered
+    {
+      name = "entity-ghost", area = footprint(argument.inserter or "inserter", side, side.direction),
+    } == 0 and surface.can_place_entity
     {
       name = argument.inserter or "inserter", position = side, direction = side.direction,
       force = force, build_check_type = defines.build_check_type.manual,
@@ -363,12 +366,15 @@ function Works.belt_line(body, argument)
   end
   path[#path + 1] = {position = {x = feed.x, y = feed.y}, direction = path[#path] and path[#path].direction or defines.direction.east}
 
-  local ghosts = 0
+  -- Reserve the inserter first. Blueprint ghosts are ignored by
+  -- can_place_entity, so a belt run must not silently claim success when its
+  -- feed cannot be placed against the boiler.
+  if not ghost(surface, force, argument.inserter or "inserter", inserter.position, inserter.direction) then
+    return nil, "could not mark an inserter against the " .. target.name
+  end
+  local ghosts = 1
   for _, entry in ipairs(path) do
     if ghost(surface, force, belt, entry.position, entry.direction) then ghosts = ghosts + 1 end
-  end
-  if ghost(surface, force, argument.inserter or "inserter", inserter.position, inserter.direction) then
-    ghosts = ghosts + 1
   end
   return {belts = ghosts, length = #path}
 end

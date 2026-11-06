@@ -15,6 +15,13 @@ local Craft = require("script.craft")
 local Hands = require("script.hands")
 
 local Job = {}
+local Plan
+
+-- Plan loads Job while control.lua is parsed. Wire its cancellation entry point
+-- after Plan has finished loading; Factorio forbids require during a tick.
+function Job.set_plan(plan)
+  Plan = plan
+end
 
 -- The bridge polls every couple of seconds; this is how long to wait for it to
 -- pick a request up before deciding it is not running.
@@ -35,10 +42,6 @@ end
 -- the person who asked may not be the only one watching.
 local function say(message)
   Body.say(message, "reply")
-end
-
-local function plan_module()
-  return require("script.plan") -- lazily: plan.lua requires this file
 end
 
 local function describe(job)
@@ -119,7 +122,7 @@ function Job.abort(message)
   local job = state.job
   state.job = nil
   local plan = state.plan
-  if plan and plan.state == "running" then plan_module().cancel() end
+  if plan and plan.state == "running" then Plan.cancel() end
   if job then say(message .. " I have stopped and I am waiting for direction.") end
 end
 
@@ -133,7 +136,7 @@ local function drop_current()
   state.job = nil
   state.requests = {}
   local plan = state.plan
-  if plan and plan.state == "running" then plan_module().cancel() end
+  if plan and plan.state == "running" then Plan.cancel() end
 end
 
 -- /crew stop, spoken or typed. Interrupts a job and whatever directive it is

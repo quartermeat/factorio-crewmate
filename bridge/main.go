@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const version = "0.15.0"
+const version = "0.15.1"
 
 var (
 	address       = flag.String("rcon", "127.0.0.1:27015", "address of the game's RCON port")
@@ -34,7 +34,7 @@ var (
 	personalities = flag.String("personalities", filepath.Join(filepath.Dir(defaultDirectives()), "personalities"), "directory of personality files")
 	chat          = flag.Bool("chat", true, "read player chat and act on it, replying in game chat")
 	brainKind     = flag.String("brain", "ollama", "what reads the chat: ollama, claude or codex")
-	chatModel     = flag.String("chat-model", "qwen3-coder:30b", "model for -brain ollama (claude and codex use their own default unless -brain-model is set)")
+	chatModel     = flag.String("chat-model", "gpt-oss:20b", "model for -brain ollama (claude and codex use their own default unless -brain-model is set)")
 	brainModel    = flag.String("brain-model", "", "optional model name passed to the claude or codex CLI")
 	chatURL       = flag.String("chat-url", "http://127.0.0.1:11434", "Ollama server URL, for -brain ollama")
 )

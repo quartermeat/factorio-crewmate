@@ -181,8 +181,11 @@ HANDLERS.place = function(plan, body, step)
   -- repeats the step until that many are down.
   local where = {x = step.x, y = step.y}
   if not (step.x and step.y) then
-    local around = step.near == "player" and player_position(body) or nil
-    local spot, err = Hands.free_spot(body, step.entity, Hands.direction(step.direction), around)
+    local spot, err = plan.place_target
+    if not spot then
+      local around = step.near == "player" and player_position(body) or nil
+      spot, err = Hands.free_spot(body, step.entity, Hands.direction(step.direction), around)
+    end
     if not spot and step.optional then
       record(plan, "skipped", err)
       advance(plan)
@@ -201,6 +204,10 @@ HANDLERS.place = function(plan, body, step)
       return
     end
     plan.place_waiting = nil
+    -- Keep this destination while walking. Without a connected player,
+    -- `near: player` searches around the moving body; choosing a new spot on
+    -- every tick makes it chase a target that moves ahead of it.
+    plan.place_target = spot
     where = spot
   end
   if not approach(body, where) then return end
@@ -215,6 +222,7 @@ HANDLERS.place = function(plan, body, step)
     return fail(plan, err)
   end
   plan.placed = (plan.placed or 0) + 1
+  plan.place_target = nil
   record(plan, "placed", step.entity)
   local wanted = tonumber(step.count) or 1
   if plan.placed < wanted and Hands.carrying(body, (Hands.item_for(step.entity))) > 0 then
@@ -956,6 +964,8 @@ function Plan.cancel()
   end
   return false
 end
+
+Job.set_plan(Plan)
 
 function Plan.status()
   local plan = crew().plan

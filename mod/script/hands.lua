@@ -64,16 +64,45 @@ local SPOT_SEARCH = 24
 
 function Hands.free_spot(body, entity_name, direction, around)
   local surface = body.surface
-  local spot = surface.find_non_colliding_position(entity_name, around or body.position, SPOT_SEARCH, 0.5)
-  if spot and surface.can_place_entity
-  {
-    name = entity_name,
-    position = spot,
-    direction = direction,
-    force = body.force,
-    build_check_type = defines.build_check_type.manual,
-  } then
-    return spot
+  local centre = around or body.position
+  local function placeable(spot)
+    return spot and surface.can_place_entity
+    {
+      name = entity_name,
+      position = spot,
+      direction = direction,
+      force = body.force,
+      build_check_type = defines.build_check_type.manual,
+    }
+  end
+
+  -- The collision search can offer a spot that manual building rejects (for
+  -- example, beside an entity just placed). Asking it again returns that same
+  -- spot, so try other tile centres rather than waiting on an unchanged answer.
+  local spot = surface.find_non_colliding_position(entity_name, centre, SPOT_SEARCH, 0.5)
+  if placeable(spot) then return spot end
+  local x, y = math.floor(centre.x), math.floor(centre.y)
+  for radius = 0, SPOT_SEARCH do
+    for dx = -radius, radius do
+      for _, dy in ipairs({-radius, radius}) do
+        for ix = 0, 1 do
+          for iy = 0, 1 do
+            spot = {x = x + dx + ix * 0.5, y = y + dy + iy * 0.5}
+            if placeable(spot) then return spot end
+          end
+        end
+      end
+    end
+    for dy = 1 - radius, radius - 1 do
+      for _, dx in ipairs({-radius, radius}) do
+        for ix = 0, 1 do
+          for iy = 0, 1 do
+            spot = {x = x + dx + ix * 0.5, y = y + dy + iy * 0.5}
+            if placeable(spot) then return spot end
+          end
+        end
+      end
+    end
   end
   return nil, string.format("nowhere clear within %d tiles to put a %s", SPOT_SEARCH, entity_name)
 end

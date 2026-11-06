@@ -111,7 +111,7 @@ While `crewmate serve` runs, the bridge reads player chat -- even when there is
 no body in the world yet -- asks a **brain** what the player meant, and itself
 makes the call that carries it out. Nobody types a command or a prefix.
 
-    bridge/crewmate serve                      # -brain ollama, the default
+    bridge/crewmate serve                      # -brain ollama with gpt-oss:20b, the default
     bridge/crewmate serve -brain claude        # the claude CLI, one-shot
     bridge/crewmate serve -brain codex         # the codex CLI, one-shot
 

@@ -82,7 +82,7 @@ func lua(t *testing.T, game *Game, command string) string {
 	return strings.TrimSpace(reply)
 }
 
-// "Make me an inserter" with an empty pocketbook: the inputs have to be dug up,
+// "Make me a belt" with an empty pocketbook: the inputs have to be dug up,
 // the plates smelted, the rest crafted by hand, and the result put down -- without
 // opening the player's chest sitting right there.
 func TestIntegrationBuildMinesSmeltsCraftsAndPlaces(t *testing.T) {
@@ -94,7 +94,7 @@ func TestIntegrationBuildMinesSmeltsCraftsAndPlaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	setup := `/sc ` + directedSite +
-		`b.insert{name="iron-plate",count=2} ` + // carried, so it must be counted and not re-smelted
+		`b.insert{name="iron-plate",count=1} ` + // carried, so it must be counted and not re-smelted
 		`local c=s.create_entity{name="wooden-chest",position={-4.5,-4.5},force=f} ` +
 		`c.insert{name="iron-plate",count=100} c.insert{name="copper-plate",count=100} ` +
 		`game.speed=20 rcon.print("ready")`
@@ -117,19 +117,19 @@ func TestIntegrationBuildMinesSmeltsCraftsAndPlaces(t *testing.T) {
 		t.Fatalf("a refused request still queued work: %s", raw)
 	}
 
-	if _, err := game.Call("job_build", map[string]any{"item": "inserter", "count": 1, "player": "tester"}); err != nil {
+	if _, err := game.Call("job_build", map[string]any{"item": "transport-belt", "count": 1, "player": "tester"}); err != nil {
 		t.Fatalf("job_build: %v", err)
 	}
 	asked := driveJob(t, game, 6*time.Minute)
 	if len(asked) == 0 || !strings.Contains(strings.Join(asked, ","), "smelt") || asked[len(asked)-1] != "build" {
-		t.Fatalf("an inserter needs plates, so: smelt, then build; got %v", asked)
+		t.Fatalf("a belt needs plates, so: smelt, then build; got %v", asked)
 	}
 
 	result := lua(t, game, `/sc local s=game.surfaces.nauvis local f=game.forces.player `+
 		`local c=s.find_entities_filtered{name="wooden-chest",force=f}[1] `+
-		`rcon.print(s.count_entities_filtered{name="inserter",force=f} .. ":" .. c.get_item_count("iron-plate") .. ":" .. c.get_item_count("copper-plate"))`)
+		`rcon.print(s.count_entities_filtered{name="transport-belt",force=f} .. ":" .. c.get_item_count("iron-plate") .. ":" .. c.get_item_count("copper-plate"))`)
 	if result != "1:100:100" {
-		t.Fatalf("want one placed inserter and the player's chest untouched (1:100:100), got %s", result)
+		t.Fatalf("want one placed belt and the player's chest untouched (1:100:100), got %s", result)
 	}
 
 	// More than one, and an item that needs digging but no plates.
@@ -166,6 +166,11 @@ func TestIntegrationResearchCarriesScienceToTheLab(t *testing.T) {
 		t.Fatalf("an empty queue was added to: %s", queue)
 	}
 
+	// In 2.1 the first three technologies unlock through crafting triggers.
+	// Complete those fixture prerequisites so a red-science technology can queue.
+	if reply := lua(t, game, `/sc game.forces.player.technologies["automation-science-pack"].research_recursive() rcon.print("unlocked")`); !strings.Contains(reply, "unlocked") {
+		t.Fatalf("fixture prerequisites: %q", reply)
+	}
 	// The player queues the cheapest red-science-only technology there is.
 	queued := lua(t, game, `/sc local f=game.forces.player local best, units `+
 		`for _,t in pairs(f.technologies) do `+
