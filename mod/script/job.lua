@@ -13,6 +13,7 @@
 local Body = require("script.body")
 local Craft = require("script.craft")
 local Hands = require("script.hands")
+local Voice = require("script.voice")
 
 local Job = {}
 local Plan
@@ -100,7 +101,19 @@ end
 
 function Job.status()
   local job = crew().job
-  if not job then return {state = "idle"} end
+  if not job then
+    local last = crew().last_research
+    if last then
+      -- A job may finish after stocking an unpowered lab. Report completion
+      -- only when the force has actually researched its target, even if that
+      -- happens after the delivery job has become idle.
+      local tech = game.forces.player.technologies[last.tech]
+      if tech and tech.researched and not last.researched then
+        last = {tech = last.tech, researched = true, outcome = "researched", tick = game.tick}
+      end
+    end
+    return {state = "idle", last_research = last}
+  end
   return {
     state = "running",
     kind = job.kind,
@@ -120,6 +133,11 @@ end
 function Job.abort(message)
   local state = crew()
   local job = state.job
+  if job and job.kind == "research" then
+    local tech = game.forces.player.technologies[job.tech]
+    state.last_research = {tech = job.tech, researched = tech and tech.researched or false,
+      outcome = "stopped", reason = message, tick = game.tick}
+  end
   state.job = nil
   local plan = state.plan
   if plan and plan.state == "running" then Plan.cancel() end
@@ -127,12 +145,24 @@ function Job.abort(message)
 end
 
 local function finish(job, message)
-  crew().job = nil
+  local state = crew()
+  if job.kind == "research" then
+    local tech = game.forces.player.technologies[job.tech]
+    state.last_research = {tech = job.tech, researched = tech and tech.researched or false,
+      outcome = tech and tech.researched and "researched" or "supplied", tick = game.tick}
+  end
+  state.job = nil
   say(message)
 end
 
 local function drop_current()
   local state = crew()
+  local previous = state.job
+  if previous and previous.kind == "research" then
+    local tech = game.forces.player.technologies[previous.tech]
+    state.last_research = {tech = previous.tech, researched = tech and tech.researched or false,
+      outcome = "interrupted", tick = game.tick}
+  end
   state.job = nil
   state.requests = {}
   local plan = state.plan
@@ -252,6 +282,75 @@ end
 -- research
 -- ---------------------------------------------------------------------------
 
+local function prerequisite_missing(tech)
+  local missing = {}
+  for _, prerequisite in pairs(tech.prerequisites) do
+    if not prerequisite.researched then missing[#missing + 1] = prerequisite.name end
+  end
+  table.sort(missing)
+  return missing[1]
+end
+
+local function researchable(tech)
+  return not tech.researched and tech.enabled and not tech.prototype.research_trigger
+    and not prerequisite_missing(tech)
+end
+
+-- This is an explicit campaign action. Jobs and personalities never call it.
+function Job.queue_research(name)
+  if type(name) ~= "string" or name == "" then return nil, "tech must be a technology name" end
+  local force = game.forces.player
+  local tech = force.technologies[name]
+  if not tech then return nil, "no such technology: " .. name end
+  if tech.researched then return nil, name .. " is already researched" end
+  if not tech.enabled then return nil, name .. " is disabled" end
+  if tech.prototype.research_trigger then return nil, name .. " unlocks through a trigger, not lab research" end
+  local missing = prerequisite_missing(tech)
+  if missing then return nil, name .. " needs prerequisite " .. missing .. " researched first" end
+  if force.current_research and force.current_research.name == name then
+    return nil, name .. " is already being researched"
+  end
+  for _, queued in ipairs(force.research_queue or {}) do
+    if (type(queued) == "string" and queued or queued.name) == name then
+      return nil, name .. " is already queued"
+    end
+  end
+  if not force.add_research(tech) then return nil, "the game refused to queue " .. name end
+  local state = crew()
+  state.research_queue_log = state.research_queue_log or {}
+  local entry = {tech = name, tick = game.tick, action = "queued"}
+  table.insert(state.research_queue_log, entry)
+  if #state.research_queue_log > 64 then table.remove(state.research_queue_log, 1) end
+  Voice.record("research_queue", "queued " .. name, entry)
+  return entry
+end
+
+function Job.research_state()
+  local force = game.forces.player
+  local queued, researched, available = {}, {}, {}
+  for _, tech in ipairs(force.research_queue or {}) do
+    queued[#queued + 1] = type(tech) == "string" and tech or tech.name
+  end
+  for name, tech in pairs(force.technologies) do
+    if tech.researched then
+      researched[#researched + 1] = name
+    elseif researchable(tech) then
+      local ingredients = {}
+      for _, ingredient in ipairs(tech.research_unit_ingredients) do
+        ingredients[#ingredients + 1] = {name = ingredient.name, amount = ingredient.amount}
+      end
+      table.sort(ingredients, function(a, b) return a.name < b.name end)
+      available[#available + 1] = {name = name, unit_count = tech.research_unit_count or false,
+        unit_time = tech.research_unit_energy or false, ingredients = ingredients}
+    end
+  end
+  table.sort(researched)
+  table.sort(available, function(a, b) return a.name < b.name end)
+  return {current = force.current_research and force.current_research.name or false,
+    queue = queued, progress = force.research_progress or 0, researched = researched,
+    researchable_now = available, queue_actions = crew().research_queue_log or {}}
+end
+
 -- The research the player already queued. Never added to, never reordered.
 local function queued_head(force)
   if force.current_research then return force.current_research end
@@ -369,6 +468,7 @@ function Job.research(player)
 
   local job = {kind = "research", tech = tech.name, player = player, rounds = 0}
   drop_current()
+  crew().last_research = nil
   crew().job = job
   local _, units = pack_totals(force, tech)
   say(string.format("right -- %s is queued: %d units. I will make the science and carry it to the lab.", tech.name, units))
@@ -395,6 +495,11 @@ function Job.tick()
     if plan and plan.started >= awaiting.tick then
       if plan.name ~= awaiting.directive then
         -- Somebody started something else by hand; theirs wins and the job lets go.
+        if job.kind == "research" then
+          local tech = body.force.technologies[job.tech]
+          state.last_research = {tech = job.tech, researched = tech and tech.researched or false,
+            outcome = "interrupted", tick = game.tick}
+        end
         state.job = nil
         say("someone gave me another directive, so I dropped " .. describe(job) .. ".")
         return
@@ -405,6 +510,11 @@ function Job.tick()
         -- The plan has already said why in chat; add only what it means for the job.
         return Job.abort("I could not finish " .. describe(job) .. ".")
       elseif plan.state ~= "done" then
+        if job.kind == "research" then
+          local tech = body.force.technologies[job.tech]
+          state.last_research = {tech = job.tech, researched = tech and tech.researched or false,
+            outcome = "interrupted", tick = game.tick}
+        end
         state.job = nil -- cancelled: stop already said so
         return
       end

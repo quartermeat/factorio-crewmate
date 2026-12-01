@@ -115,6 +115,18 @@ func tools() []Tool {
 			Call:        "job_research",
 		},
 		{
+			Name:        "research_state",
+			Description: "Read the force's current research, queue and progress, sorted researched technologies, and technologies researchable now with science cost and ingredients. Also reports validated campaign queue actions. Use it to choose one eligible technology and verify actual completion.",
+			InputSchema: object(map[string]any{}),
+			Call:        "research_state",
+		},
+		{
+			Name:        "queue_research",
+			Description: "Explicitly add exactly one named technology to the force research queue after checking it exists, is enabled, is unfinished, has researched prerequisites, and uses lab science rather than a trigger. Returns a clear game-side refusal otherwise. Does not start Crew's science delivery job.",
+			InputSchema: object(map[string]any{"tech": text("technology prototype name from research_state")}, "tech"),
+			Call:        "queue_research",
+		},
+		{
 			Name:        "crew_stop",
 			Description: "Interrupt whatever job or directive the crewmate is on. It stands still and waits for direction.",
 			InputSchema: object(map[string]any{}),

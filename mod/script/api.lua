@@ -12,6 +12,7 @@ local Voice = require("script.voice")
 local Job = require("script.job")
 local Stash = require("script.stash")
 local Camera = require("script.camera")
+local AutoResearch = require("script.autoresearch")
 local reply = Voice.reply
 
 -- Summoning never needs a personality. A primary (and secondary) may be passed to
@@ -26,6 +27,40 @@ end
 
 local function fail(message)
   return helpers.table_to_json({ok = false, error = message})
+end
+
+-- Factorio serializes an empty Lua table as {}, even when it represents a list.
+-- helpers.table_to_json only accepts tables, so scalars are encoded by
+-- wrapping them in a one-element array and stripping the brackets.
+local function json_value(value)
+  if value == nil then return "null" end
+  if type(value) == "table" then return helpers.table_to_json(value) end
+  if type(value) == "boolean" then return value and "true" or "false" end
+  return string.sub(helpers.table_to_json({value}), 2, -2)
+end
+
+-- Build the research lists explicitly so raw remote callers see stable arrays.
+local function json_array(entries, encode)
+  local values = {}
+  for _, entry in ipairs(entries or {}) do
+    values[#values + 1] = encode and encode(entry) or json_value(entry)
+  end
+  return "[" .. table.concat(values, ",") .. "]"
+end
+
+local function research_state_json(state)
+  local function tech_json(tech)
+    return '{"name":' .. json_value(tech.name)
+      .. ',"unit_count":' .. json_value(tech.unit_count)
+      .. ',"unit_time":' .. json_value(tech.unit_time)
+      .. ',"ingredients":' .. json_array(tech.ingredients) .. '}'
+  end
+  return '{"ok":true,"result":{"current":' .. json_value(state.current or nil)
+    .. ',"queue":' .. json_array(state.queue)
+    .. ',"progress":' .. json_value(state.progress)
+    .. ',"researched":' .. json_array(state.researched)
+    .. ',"researchable_now":' .. json_array(state.researchable_now, tech_json)
+    .. ',"queue_actions":' .. json_array(state.queue_actions) .. '}}'
 end
 
 local function guarded(handler)
@@ -101,6 +136,28 @@ local interface =
 
   job_status = guarded(function()
     return ok(Job.status())
+  end),
+
+  -- Explicit campaign control: one validated lab technology per call. This is
+  -- separate from job_research, which only feeds what is already queued.
+  research_auto = guarded(function(argument)
+    local state, err = AutoResearch.configure(argument)
+    if not state then return fail(err) end
+    return ok(state)
+  end),
+
+  research_auto_status = guarded(function()
+    return ok(AutoResearch.status())
+  end),
+
+  queue_research = guarded(function(argument)
+    local queued, why = Job.queue_research(argument.tech)
+    if not queued then return fail(why) end
+    return ok(queued)
+  end),
+
+  research_state = guarded(function()
+    return research_state_json(Job.research_state())
   end),
 
   -- The bridge could not start the directive a job asked for.
