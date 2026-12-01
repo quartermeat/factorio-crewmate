@@ -20,7 +20,7 @@
       "description": "what to burn"
     },
     "fuel_count": {
-      "default": 20,
+      "default": 50,
       "description": "fuel to dig per trip"
     },
     "reach": {
@@ -28,11 +28,11 @@
       "description": "how far to look for the ore and the fuel"
     },
     "half": {
-      "default": 12,
+      "default": 50,
       "description": "ore per oven per pass -- half the batch, so the second oven gets the other half"
     },
     "batch": {
-      "default": 25,
+      "default": 100,
       "description": "ore to dig and load per trip"
     },
     "loop": {
