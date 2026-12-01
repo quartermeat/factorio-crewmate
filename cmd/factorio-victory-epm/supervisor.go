@@ -486,7 +486,7 @@ func (s *supervisor) checkPending(o observation) error {
 		return s.save("observing-action", fmt.Sprintf("%s at tick %d; plan %s %s %d/%d", s.state.LastAction, o.Game.Tick, o.Plan.Name, o.Plan.State, o.Plan.Step, o.Plan.Steps))
 	}
 	if o.Plan.State == "running" {
-		return s.save("observing-action", fmt.Sprintf("plan %s at tick %d", o.Plan.Name, o.Game.Tick))
+		return s.save("observing-action", fmt.Sprintf("plan %s step %d/%d doing %s at tick %d", o.Plan.Name, o.Plan.Step, o.Plan.Steps, o.Plan.Doing, o.Game.Tick))
 	}
 	if p.Intent == "build" && p.Accepted && o.Probe.Placed[p.Item] > p.PlacedBefore {
 		s.state.LastOutcome = fmt.Sprintf("%s placed: %d -> %d at tick %d", p.Item, p.PlacedBefore, o.Probe.Placed[p.Item], o.Game.Tick)
