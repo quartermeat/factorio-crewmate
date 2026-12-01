@@ -570,3 +570,17 @@ func TestPlacedCountCompletesBuild(t *testing.T) {
 		t.Fatalf("placement not credited: %+v", s.state)
 	}
 }
+
+func TestHostPlanIsObservedNotLatched(t *testing.T) {
+	s, g, _ := testSupervisor(t, "bootstrap-complete")
+	if err := os.WriteFile(filepath.Join(s.cfg.State, "host-plans"), []byte("red-science\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	g.plan, g.planName = "running", "red-science"
+	if err := s.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s.state.OwnerBlocked || s.state.Phase != "host-plan-running" {
+		t.Fatalf("host plan latched: %+v", s.state)
+	}
+}
