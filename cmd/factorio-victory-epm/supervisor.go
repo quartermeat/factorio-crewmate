@@ -276,6 +276,12 @@ func (s *supervisor) step(ctx context.Context) error {
 	}
 	// Scripted reflex first: research must never stall for want of a model.
 	if d, ok := scienceReflex(o); ok {
+		if d.Intent == "hold" {
+			return s.save("line-working", d.Reason)
+		}
+		if d.Intent == "upkeep" && s.now().Before(s.state.NextDecision) {
+			return s.save("cooldown", "waiting for line output after upkeep")
+		}
 		return s.execute(ctx, o, d)
 	}
 	if s.now().Before(s.state.NextDecision) {
@@ -428,6 +434,13 @@ func (s *supervisor) execute(ctx context.Context, o observation, d decision) err
 	if d.Intent == "research" {
 		name = "job_research"
 		arg = nil
+	} else if d.Intent == "upkeep" {
+		name = "request"
+		arg = map[string]any{"directive": "line-upkeep", "player": "victory-epm"}
+	} else if d.Intent == "deliver" {
+		name = "request"
+		arg = map[string]any{"directive": "deliver", "player": "victory-epm",
+			"parameters": map[string]any{"item": d.Item, "into": "lab", "count": d.Count, "reach": 512}}
 	}
 	if _, err := s.game.Call(ctx, name, arg); err != nil {
 		if notDelivered(err) {
@@ -443,19 +456,42 @@ func (s *supervisor) execute(ctx context.Context, o observation, d decision) err
 	return s.save("action-accepted", d.Reason)
 }
 
-// scienceReflex keeps powered labs fed while research is running, with no
-// model call: craft the current research's packs, then carry them to the labs.
+// scienceReflex lets a built line feed research before ordering hand crafting.
 func scienceReflex(o observation) (decision, bool) {
 	if o.Probe.CurrentResearch == "" || o.Probe.Labs["missing_science_packs"] == 0 {
 		return decision{}, false
 	}
 	for _, pack := range o.Probe.CurrentIngredients {
+		have := o.Game.count(pack)
+		present, working, output := false, false, false
+		for _, assembler := range o.Probe.Assemblers {
+			if assembler.Recipe != pack {
+				continue
+			}
+			present = true
+			working = working || assembler.Status == "working"
+			output = output || assembler.Output > 0
+		}
+		if present && have > 0 {
+			return decision{Intent: "deliver", Item: pack, Count: min(have, 50),
+				Reason: "reflex: carry line-made " + pack + " to labs"}, true
+		}
+		if have >= 5 {
+			continue
+		}
+		if output {
+			return decision{Intent: "upkeep", Reason: "reflex: collect " + pack + " from the line"}, true
+		}
+		if working {
+			return decision{Intent: "hold", Reason: "reflex: " + pack + " line is producing for the labs"}, true
+		}
+		if present {
+			return decision{Intent: "upkeep", Reason: "reflex: service " + pack + " line before hand crafting"}, true
+		}
 		if slices.Contains(o.Recipes.Locked, pack) || !slices.Contains(o.Recipes.Names, pack) {
 			continue
 		}
-		if o.Game.count(pack) < 5 {
-			return decision{Intent: "build", Item: pack, Count: 10, Reason: "reflex: labs need " + pack + " for " + o.Probe.CurrentResearch}, true
-		}
+		return decision{Intent: "build", Item: pack, Count: 10, Reason: "reflex: labs need " + pack + " for " + o.Probe.CurrentResearch}, true
 	}
 	return decision{Intent: "research", Reason: "reflex: carry science packs to labs for " + o.Probe.CurrentResearch}, true
 }
@@ -486,7 +522,25 @@ func (s *supervisor) checkPending(o observation) error {
 		return s.save("observing-action", fmt.Sprintf("%s at tick %d; plan %s %s %d/%d", s.state.LastAction, o.Game.Tick, o.Plan.Name, o.Plan.State, o.Plan.Step, o.Plan.Steps))
 	}
 	if o.Plan.State == "running" {
+		if (p.Intent == "upkeep" && o.Plan.Name == "line-upkeep") ||
+			(p.Intent == "deliver" && o.Plan.Name == "deliver") {
+			p.SeenRunning = true
+		}
 		return s.save("observing-action", fmt.Sprintf("plan %s step %d/%d doing %s at tick %d", o.Plan.Name, o.Plan.Step, o.Plan.Steps, o.Plan.Doing, o.Game.Tick))
+	}
+	startedAfter := o.Plan.Elapsed > 0 && o.Game.Tick-o.Plan.Elapsed >= p.Tick
+	if p.Intent == "upkeep" && p.Accepted && (p.SeenRunning || startedAfter) && o.Plan.Name == "line-upkeep" && o.Plan.State == "done" {
+		s.state.LastOutcome = fmt.Sprintf("line upkeep completed at tick %d", o.Game.Tick)
+		s.state.Pending = nil
+		s.state.FailedAction = ""
+		s.state.NextDecision = s.now().Add(2 * time.Minute)
+		return s.save("action-complete", s.state.LastOutcome)
+	}
+	if p.Intent == "deliver" && p.Accepted && (p.SeenRunning || startedAfter) && o.Plan.Name == "deliver" && o.Plan.State == "done" {
+		s.state.LastOutcome = fmt.Sprintf("delivered line-made %s at tick %d", p.Item, o.Game.Tick)
+		s.state.Pending = nil
+		s.state.FailedAction = ""
+		return s.save("action-complete", s.state.LastOutcome)
 	}
 	if p.Intent == "build" && p.Accepted && o.Probe.Placed[p.Item] > p.PlacedBefore {
 		s.state.LastOutcome = fmt.Sprintf("%s placed: %d -> %d at tick %d", p.Item, p.PlacedBefore, o.Probe.Placed[p.Item], o.Game.Tick)
@@ -502,7 +556,6 @@ func (s *supervisor) checkPending(o observation) error {
 	}
 	// A short job can start and finish between two observations; a build plan
 	// that began after the order was prepared is this order's plan.
-	startedAfter := o.Plan.Elapsed > 0 && o.Game.Tick-o.Plan.Elapsed >= p.Tick
 	if p.Intent == "build" && p.Accepted && (p.SeenRunning || startedAfter) && o.Plan.State == "done" && o.Plan.Name == "build" {
 		s.state.LastOutcome = fmt.Sprintf("Crew build directive finished for %s at tick %d; placement count needs game-side audit", p.Item, o.Game.Tick)
 		s.state.FailedAction = ""

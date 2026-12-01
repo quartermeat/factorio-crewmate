@@ -331,11 +331,11 @@ func TestPlacedBuildCompletesWithoutPocketInventory(t *testing.T) {
 
 func TestProbeAcceptsEmptyLuaTables(t *testing.T) {
 	var p victoryProbe
-	raw := `{"tick":5,"seed":1,"speed":1,"finished":false,"continuing":false,"platforms":{},"researched":{},"space_age":true}`
+	raw := `{"tick":5,"seed":1,"speed":1,"finished":false,"continuing":false,"platforms":{},"researched":{},"assemblers":{},"space_age":true}`
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Platforms) != 0 || len(p.Researched) != 0 {
+	if len(p.Platforms) != 0 || len(p.Researched) != 0 || len(p.Assemblers) != 0 {
 		t.Fatalf("expected empty lists: %+v", p)
 	}
 	var g gameStatus
@@ -526,6 +526,60 @@ func TestScienceReflexCraftsThenDelivers(t *testing.T) {
 	o.Probe.Labs = map[string]int{"working": 1}
 	if _, ok := scienceReflex(o); ok {
 		t.Fatal("reflex fired while labs are working")
+	}
+}
+
+func TestScienceReflexServicesExistingLine(t *testing.T) {
+	o := observation{Recipes: recipeStatus{Names: []string{"automation-science-pack"}}}
+	o.Probe.CurrentResearch = "logistics"
+	o.Probe.CurrentIngredients = luaList[string]{"automation-science-pack"}
+	o.Probe.Labs = map[string]int{"missing_science_packs": 1}
+	o.Probe.Assemblers = luaList[assemblerProbe]{{Recipe: "automation-science-pack", Status: "no_ingredients", ProductsFinished: 11}}
+	d, ok := scienceReflex(o)
+	if !ok || d.Intent != "upkeep" || d.Item != "" {
+		t.Fatalf("stalled line should be serviced, got %+v %v", d, ok)
+	}
+	o.Probe.Assemblers[0].Status = "working"
+	d, ok = scienceReflex(o)
+	if !ok || d.Intent != "hold" {
+		t.Fatalf("working line should be given time, got %+v %v", d, ok)
+	}
+	o.Probe.Assemblers = append(luaList[assemblerProbe]{{Recipe: "automation-science-pack", Status: "no_ingredients"}}, o.Probe.Assemblers...)
+	d, ok = scienceReflex(o)
+	if !ok || d.Intent != "hold" {
+		t.Fatalf("one working assembler should be given time, got %+v %v", d, ok)
+	}
+	o.Probe.Assemblers[1].Output = 2
+	d, ok = scienceReflex(o)
+	if !ok || d.Intent != "upkeep" {
+		t.Fatalf("packs in assembler should be collected, got %+v %v", d, ok)
+	}
+	o.Game.Body.Inventory = luaList[invItem]{{Name: "automation-science-pack", Count: 2}}
+	d, ok = scienceReflex(o)
+	if !ok || d.Intent != "deliver" || d.Count != 2 {
+		t.Fatalf("line-made packs should go straight to labs, got %+v %v", d, ok)
+	}
+	o.Game.Body.Inventory = nil
+	o.Probe.Assemblers = nil
+	d, ok = scienceReflex(o)
+	if !ok || d.Intent != "build" {
+		t.Fatalf("without a line, hand crafting remains available, got %+v %v", d, ok)
+	}
+}
+
+func TestScienceReflexRequestsUpkeep(t *testing.T) {
+	s, g, m := testSupervisor(t, "bootstrap-complete")
+	g.probe.CurrentResearch = "logistics"
+	g.probe.CurrentIngredients = luaList[string]{"automation-science-pack"}
+	g.probe.Labs = map[string]int{"missing_science_packs": 1}
+	g.probe.Assemblers = luaList[assemblerProbe]{{Recipe: "automation-science-pack", Status: "no_ingredients"}}
+	// The fake recipe list only contains lab; upkeep must still win over model
+	// decisions and use the directive request seam.
+	if err := s.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s.state.Pending == nil || s.state.Pending.Intent != "upkeep" || g.calls[len(g.calls)-1] != "request" || m.calls != 0 {
+		t.Fatalf("upkeep request missing: pending=%+v calls=%v model=%d", s.state.Pending, g.calls, m.calls)
 	}
 }
 

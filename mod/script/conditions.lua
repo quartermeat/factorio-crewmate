@@ -59,6 +59,10 @@ CONDITIONS.resource_within = function(plan, body, test)
   return found ~= nil, found and string.format("%.0f tiles", found.distance) or "none"
 end
 
+CONDITIONS.upkeep_issue = function(plan, body, test)
+  return plan.upkeep_issue == test, tostring(plan.upkeep_issue)
+end
+
 function Conditions.hold(plan, body, condition)
   if not condition then return true end
   for name, test in pairs(condition) do

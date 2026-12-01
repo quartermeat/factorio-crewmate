@@ -1,0 +1,28 @@
+{
+  "name": "line-upkeep",
+  "title": "Keep Crew-built lines producing",
+  "description": "Refuels burner machines and furnaces, replaces depleted burner drills with electric drills on live ore, joins their output to the existing belt and collects finished science packs.",
+  "requires_recipes": ["electric-mining-drill", "transport-belt", "small-electric-pole"],
+  "steps": [
+    {"do": "label", "name": "upkeep_loop"},
+    {"do": "upkeep_scan"},
+    {"do": "jump", "to": "upkeep_done", "when": {"upkeep_issue": "none"}},
+    {"do": "jump", "to": "upkeep_fuel", "when": {"upkeep_issue": "fuel"}},
+    {"do": "jump", "to": "upkeep_collect", "when": {"upkeep_issue": "collect"}},
+    {"do": "jump", "to": "upkeep_iron_ready", "when": {"carrying": {"item": "iron-plate", "at_least": 100}}},
+    {"do": "include", "directive": "smelt", "parameters": {"ore": "iron-ore", "plate": "iron-plate", "count": 100, "loop": "upkeep_iron_smelt"}},
+    {"do": "label", "name": "upkeep_iron_ready"},
+    {"do": "jump", "to": "upkeep_copper_ready", "when": {"carrying": {"item": "copper-plate", "at_least": 50}}},
+    {"do": "include", "directive": "smelt", "parameters": {"ore": "copper-ore", "plate": "copper-plate", "count": 50, "loop": "upkeep_copper_smelt"}},
+    {"do": "label", "name": "upkeep_copper_ready"},
+    {"do": "upkeep_repair", "radius": 256},
+    {"do": "jump", "to": "upkeep_loop"},
+    {"do": "label", "name": "upkeep_fuel"},
+    {"do": "upkeep_fuel"},
+    {"do": "jump", "to": "upkeep_loop"},
+    {"do": "label", "name": "upkeep_collect"},
+    {"do": "upkeep_collect"},
+    {"do": "jump", "to": "upkeep_loop"},
+    {"do": "label", "name": "upkeep_done"}
+  ]
+}

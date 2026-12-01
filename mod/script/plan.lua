@@ -12,6 +12,7 @@ local Voice = require("script.voice")
 local Job = require("script.job")
 local Stash = require("script.stash")
 local Salvage = require("script.salvage")
+local Upkeep = require("script.upkeep")
 
 local Plan = {}
 
@@ -474,9 +475,16 @@ HANDLERS.set_recipe = function(plan, body, step)
   if not spot then return fail(plan, "I have not marked " .. tostring(step.at)) end
   if not approach(body, spot) then return end
   local machines = body.surface.find_entities_filtered{
-    name = step.entity or "assembling-machine-1", position = spot, radius = 0.5, force = body.force,
+    name = step.entity or "assembling-machine-1", position = spot, radius = 1.5, force = body.force,
   }
-  local set, err = Hands.set_recipe(body, machines[1], step.recipe)
+  -- A mark can sit half a tile off the built machine's centre once the stamp is
+  -- aligned to a different-sized entity; take the nearest machine to the mark.
+  local machine, gap
+  for _, candidate in pairs(machines) do
+    local d = (candidate.position.x - spot.x) ^ 2 + (candidate.position.y - spot.y) ^ 2
+    if not gap or d < gap then machine, gap = candidate, d end
+  end
+  local set, err = Hands.set_recipe(body, machine, step.recipe)
   if not set then return fail(plan, err) end
   record(plan, "recipe", step.recipe)
   advance(plan)
@@ -681,6 +689,14 @@ HANDLERS.drill_row = function(plan, body, step)
   mark(plan, (step.as or "drills") .. "_lane_to", row.lane.to)
   mark(plan, step.as or "drills", row.lane.from)
   if row.machines[1] then mark(plan, (step.as or "drills") .. "_machine", row.machines[1]) end
+  local lines = crew().upkeep_lines or {}
+  crew().upkeep_lines = lines
+  if step.drill == "burner-mining-drill" then
+    for _, position in ipairs(row.machines) do
+      lines[#lines + 1] = {position = position, resource = step.resource,
+        lane = {x = position.x - 0.5, y = position.y - 1.5}, mark = step.as or "drills"}
+    end
+  end
   plan.site = nil -- the site now spans both ends of the job
   record(plan, "marked out", string.format("%d drills", row.drills))
   advance(plan)
@@ -706,7 +722,82 @@ HANDLERS.belt_line = function(plan, body, step)
     from = from, target = target, belt = step.belt, inserter = step.inserter, limit = step.limit,
   })
   if not run then return fail(plan, err) end
+  for _, line in ipairs(crew().upkeep_lines or {}) do
+    if step.from == line.mark .. "_lane_from" then line.target = target.position end
+  end
   record(plan, "marked out", string.format("%d belt tiles", run.length))
+  advance(plan)
+end
+
+HANDLERS.upkeep_scan = function(plan, body, step)
+  local issue, target, detail = Upkeep.scan(body, plan)
+  if issue == "error" then return fail(plan, detail) end
+  plan.upkeep_issue, plan.upkeep_target = issue, target
+  record(plan, "inspected", detail)
+  if issue ~= "none" then announce("line upkeep: " .. detail .. ".", "progress") end
+  advance(plan)
+end
+
+HANDLERS.upkeep_fuel = function(plan, body, step)
+  local machine = plan.upkeep_target
+  if not (machine and machine.valid) then return advance(plan) end
+  local fuel = machine.get_fuel_inventory()
+  if not fuel or fuel.get_item_count("coal") >= 5 then return advance(plan) end
+  if Hands.carrying(body, "coal") < 20 then
+    table.insert(plan.steps, plan.index, {["do"] = "mine", resource = "coal", amount = 100, radius = 512})
+    plan.step_started = game.tick
+    return
+  end
+  mark(plan, "upkeep_fuel_target", {x = machine.position.x, y = machine.position.y})
+  table.insert(plan.steps, plan.index + 1, {["do"] = "fuel_all", item = "coal", count = 50,
+    minimum = 5, targets = {{at = "upkeep_fuel_target", name = machine.name}}})
+  record(plan, "fuel", "topping up " .. machine.name)
+  advance(plan)
+end
+
+HANDLERS.upkeep_collect = function(plan, body, step)
+  local target = plan.upkeep_target
+  local outcome, detail = Upkeep.collect(body, target)
+  if outcome == "working" then return end
+  if outcome == "error" then return fail(plan, detail) end
+  plan.upkeep_collected[target.machine.unit_number] = true
+  record(plan, "collected", detail)
+  advance(plan)
+end
+
+HANDLERS.upkeep_repair = function(plan, body, step)
+  local repair = plan.upkeep_target
+  if not (repair and repair.drill and repair.drill.valid) then
+    return fail(plan, "depleted burner drill disappeared before replacement")
+  end
+  local state, err = Works.replacement_drill(body, repair.line.resource,
+    repair.drill.position, repair.line.lane, step.radius or 256)
+  if not state then return fail(plan, err) end
+  plan.upkeep_replacement = state
+  plan.anchor = {x = repair.drill.position.x, y = repair.drill.position.y}
+  plan.site = nil
+  local additions = {
+    {["do"] = "make", item = "electric-mining-drill", count = 1, radius = 512},
+    {["do"] = "make", item = "transport-belt", count = body.get_item_count("transport-belt") + state.belts,
+      radius = 512},
+    {["do"] = "build_ghosts", search = 256},
+    {["do"] = "power_link", radius = 512, types = {"mining-drill"}},
+    {["do"] = "upkeep_finish"},
+  }
+  for offset, add in ipairs(additions) do table.insert(plan.steps, plan.index + offset, add) end
+  record(plan, "marked out", string.format("electric %s drill and %d belts", repair.line.resource, state.belts))
+  announce(string.format("replacing depleted %s drill with a powered electric drill and %d belts.",
+    repair.line.resource, state.belts), "goal", "upkeep:" .. repair.line.resource)
+  advance(plan)
+end
+
+HANDLERS.upkeep_finish = function(plan, body, step)
+  local outcome, detail = Upkeep.finish(body, plan.upkeep_target, plan.upkeep_replacement)
+  if outcome == "working" then return end
+  if outcome == "error" then return fail(plan, detail) end
+  record(plan, "replaced", detail)
+  announce(detail .. ".", "milestone")
+  plan.upkeep_replacement = nil
   advance(plan)
 end
 
@@ -752,7 +843,7 @@ HANDLERS.power_link = function(plan, body, step)
   if wanted > 0 then
     extra[#extra + 1] = {["do"] = "make", item = pole, count = wanted, radius = step.reach or 512}
   end
-  extra[#extra + 1] = {["do"] = "build_ghosts"}
+  extra[#extra + 1] = {["do"] = "build_ghosts", search = radius}
   for offset, add in ipairs(extra) do
     table.insert(plan.steps, plan.index + offset, add)
   end
@@ -1012,13 +1103,18 @@ HANDLERS.check_production = function(plan, body, step)
   local assembler_at = marked(plan, step.assembler_at)
   local lab_at = marked(plan, step.lab_at)
   if not (assembler_at and lab_at) then return fail(plan, "red science machines were not marked") end
-  local assembler = body.surface.find_entities_filtered{
-    name = "assembling-machine-1", position = assembler_at, radius = 0.5, force = body.force,
-  }[1]
-  local lab = body.surface.find_entities_filtered{
-    name = "lab", position = lab_at, radius = 0.5, force = body.force,
-  }[1]
-  if not (assembler and lab) then return fail(plan, "red science assembler or lab was not built") end
+  -- Marks can sit half a tile off a built machine's centre (see set_recipe).
+  local function nearest(name, spot)
+    local best, gap
+    for _, candidate in pairs(body.surface.find_entities_filtered{name = name, position = spot, radius = 1.5, force = body.force}) do
+      local d = (candidate.position.x - spot.x) ^ 2 + (candidate.position.y - spot.y) ^ 2
+      if not gap or d < gap then best, gap = candidate, d end
+    end
+    return best
+  end
+  local assembler = nearest("assembling-machine-1", assembler_at)
+  local lab = nearest("lab", lab_at)
+  if not (assembler and lab) then return fail(plan, item .. " assembler or lab was not built") end
   local produced = assembler.products_finished
   local consumed = stats.get_output_count(item)
   if not plan.production_baseline then

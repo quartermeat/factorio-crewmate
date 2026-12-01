@@ -92,7 +92,8 @@ func (d *Directive) validate() error {
 			"fuel_all", "set_recipe", "find_power", "check_steam", "check_production",
 			"find_resource", "find_site", "drill_row", "belt_line", "pole_line", "check_power", "mine",
 			"label", "jump", "include", "make", "craft", "survey", "explore",
-			"shared_chest_place", "stash", "fetch", "power_link", "salvage":
+			"shared_chest_place", "stash", "fetch", "power_link", "salvage",
+			"upkeep_scan", "upkeep_fuel", "upkeep_collect", "upkeep_repair", "upkeep_finish":
 		case "":
 			return fmt.Errorf("step %d has no \"do\"", index+1)
 		default:

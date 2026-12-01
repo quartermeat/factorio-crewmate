@@ -431,7 +431,7 @@
     },
     {
       "do": "power_link",
-      "radius": 64
+      "radius": 256
     },
     {
       "do": "fuel_all",

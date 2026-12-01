@@ -13,6 +13,8 @@ local function tile_centre(value)
   return math.floor(value) + 0.5
 end
 
+local ore_under
+
 -- can_place_entity ignores ghosts, so two steps marking out work in the same
 -- place both succeed and then whichever gets built first blocks the other. Check
 -- the footprint for existing ghosts as well.
@@ -47,6 +49,100 @@ local function ghost(surface, force, name, position, direction)
     name = "entity-ghost", inner_name = name, position = position,
     direction = direction or defines.direction.north, force = force,
   }
+end
+
+-- Route a replacement drill's output into a belt that is already carrying the
+-- line. The existing belt is the destination, not another ghost to build.
+local function belt_join(body, from, target, limit)
+  local surface, force = body.surface, body.force
+  local receiving = surface.find_entities_filtered{name = "transport-belt", position = target,
+    radius = 0.2, force = force}[1]
+  if not receiving then return nil end
+  local function key(p) return string.format("%.1f,%.1f", p.x, p.y) end
+  local function free(p)
+    return surface.can_place_entity{name = "transport-belt", position = p, force = force,
+      build_check_type = defines.build_check_type.manual}
+      and surface.count_entities_filtered{name = "entity-ghost", area = footprint("transport-belt", p)} == 0
+  end
+  if not free(from) then return nil end
+  local queue, head = {{x = from.x, y = from.y}}, 1
+  local seen, previous = {[key(from)] = true}, {}
+  local moves = {{x = 1, y = 0}, {x = -1, y = 0}, {x = 0, y = 1}, {x = 0, y = -1}}
+  while head <= #queue and head <= 12000 do
+    local at = queue[head]
+    head = head + 1
+    local head_on = (receiving.direction == defines.direction.north and at.y == target.y - 1 and at.x == target.x)
+      or (receiving.direction == defines.direction.south and at.y == target.y + 1 and at.x == target.x)
+      or (receiving.direction == defines.direction.east and at.x == target.x + 1 and at.y == target.y)
+      or (receiving.direction == defines.direction.west and at.x == target.x - 1 and at.y == target.y)
+    if math.abs(at.x - target.x) + math.abs(at.y - target.y) == 1 and not head_on then
+      local path = {at}
+      while previous[key(path[1])] do table.insert(path, 1, previous[key(path[1])]) end
+      return path
+    end
+    if (at.steps or 0) < limit then
+      for _, move in ipairs(moves) do
+        local next = {x = at.x + move.x, y = at.y + move.y, steps = (at.steps or 0) + 1}
+        local id = key(next)
+        if not seen[id] and math.abs(next.x - target.x) + math.abs(next.y - target.y) <= limit
+          and free(next) then
+          seen[id], previous[id] = true, at
+          queue[#queue + 1] = next
+        end
+      end
+    end
+  end
+end
+
+function Works.replacement_drill(body, resource, old, belt, radius)
+  local surface, force = body.surface, body.force
+  if surface.count_entities_filtered{name = "transport-belt", position = belt, radius = 0.2, force = force} == 0 then
+    return nil, "the old line's receiving belt is missing"
+  end
+  local ore = surface.find_entities_filtered{name = resource, position = old, radius = radius or 256}
+  table.sort(ore, function(a, b)
+    local da = (a.position.x - old.x)^2 + (a.position.y - old.y)^2
+    local db = (b.position.x - old.x)^2 + (b.position.y - old.y)^2
+    if da == db then return a.position.x < b.position.x end
+    return da < db
+  end)
+  local tried = {}
+  for index = 1, math.min(#ore, 80) do
+    local tile = ore[index].position
+    for _, move in ipairs({{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}}) do
+      local at = {x = tile_centre(tile.x) + move[1], y = tile_centre(tile.y) + move[2]}
+      local id = string.format("%.1f,%.1f", at.x, at.y)
+      if not tried[id] then
+        tried[id] = true
+        local output = {x = at.x, y = at.y - 2}
+        if ore_under(surface, resource, at) > 0 and surface.can_place_entity{
+          name = "electric-mining-drill", position = at, direction = defines.direction.north,
+          force = force, build_check_type = defines.build_check_type.manual,
+        } and surface.count_entities_filtered{name = "entity-ghost", area = footprint("electric-mining-drill", at)} == 0 then
+          local path = belt_join(body, output, belt, 120)
+          if path then
+            local drill = ghost(surface, force, "electric-mining-drill", at, defines.direction.north)
+            if drill then
+              local placed = {drill}
+              local built = true
+              for n, point in ipairs(path) do
+                local next = path[n + 1] or belt
+                local direction = next.x > point.x and defines.direction.east
+                  or next.x < point.x and defines.direction.west
+                  or next.y > point.y and defines.direction.south or defines.direction.north
+                local segment = ghost(surface, force, "transport-belt", point, direction)
+                if not segment then built = false break end
+                placed[#placed + 1] = segment
+              end
+              if built then return {position = at, output = output, belt = belt, path = path, belts = #path} end
+              for _, piece in ipairs(placed) do if piece.valid then piece.destroy() end end
+            end
+          end
+        end
+      end
+    end
+  end
+  return nil, string.format("no live %s tile has room and a belt route to the old line", resource)
 end
 
 -- The nearest patch of something. Searched in widening rings rather than one big
@@ -154,7 +250,7 @@ function Works.nearest_minable(body, what, kind, radius, skip)
   end
 end
 
-local function ore_under(surface, name, centre)
+ore_under = function(surface, name, centre)
   return surface.count_entities_filtered
   {
     name = name,
