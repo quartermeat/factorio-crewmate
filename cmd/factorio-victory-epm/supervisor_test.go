@@ -508,3 +508,23 @@ func TestUnacceptedIdleOrderExpires(t *testing.T) {
 		t.Fatalf("unaccepted order stuck: %+v", s.state)
 	}
 }
+
+func TestScienceReflexCraftsThenDelivers(t *testing.T) {
+	o := observation{Recipes: recipeStatus{Names: []string{"automation-science-pack"}}}
+	o.Probe.CurrentResearch = "automation"
+	o.Probe.CurrentIngredients = luaList[string]{"automation-science-pack"}
+	o.Probe.Labs = map[string]int{"missing_science_packs": 1}
+	d, ok := scienceReflex(o)
+	if !ok || d.Intent != "build" || d.Item != "automation-science-pack" {
+		t.Fatalf("want craft, got %+v %v", d, ok)
+	}
+	o.Game.Body.Inventory = luaList[invItem]{{Name: "automation-science-pack", Count: 10}}
+	d, ok = scienceReflex(o)
+	if !ok || d.Intent != "research" {
+		t.Fatalf("want delivery, got %+v %v", d, ok)
+	}
+	o.Probe.Labs = map[string]int{"working": 1}
+	if _, ok := scienceReflex(o); ok {
+		t.Fatal("reflex fired while labs are working")
+	}
+}

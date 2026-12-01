@@ -263,6 +263,10 @@ func (s *supervisor) step(ctx context.Context) error {
 		s.state.OwnerBlocked = true
 		return s.save("blocked-owner", fmt.Sprintf("foreign job %s %s; plan %s %s", o.Job.State, o.Job.Item, o.Plan.Name, o.Plan.State))
 	}
+	// Scripted reflex first: research must never stall for want of a model.
+	if d, ok := scienceReflex(o); ok {
+		return s.execute(ctx, o, d)
+	}
 	if s.now().Before(s.state.NextDecision) {
 		return s.save("cooldown", "waiting before next Claude decision")
 	}
@@ -288,39 +292,7 @@ func (s *supervisor) step(ctx context.Context) error {
 		}
 		return s.delegate(ctx, d)
 	case "build", "research":
-		fingerprint := fmt.Sprintf("%s:%s:%d", d.Intent, d.Item, d.Count)
-		if s.state.FailedAction == fingerprint {
-			return s.save("blocked-repeat", "prior attempt failed or is uncertain; choose a prerequisite or implementation gap")
-		}
-		if s.state.LastAction == fingerprint && strings.HasPrefix(s.state.LastOutcome, "Crew build directive finished") {
-			return s.save("blocked-repeat", "the same placement was just completed; choose a new quantity or prerequisite")
-		}
-		p := &pendingAction{Intent: d.Intent, Item: d.Item, Target: d.Count, Before: o.Game.count(d.Item), Tick: o.Game.Tick, PreparedAt: s.now().UTC()}
-		s.state.Pending = p
-		s.state.LastAction = fingerprint
-		if err := s.save("action-prepared", d.Reason); err != nil {
-			return err
-		}
-		name := "job_build"
-		var arg any = map[string]any{"item": d.Item, "count": d.Count}
-		if d.Intent == "research" {
-			name = "job_research"
-			arg = nil
-		}
-		if _, err := s.game.Call(ctx, name, arg); err != nil {
-			if notDelivered(err) {
-				// The server refused the connection, so the order never reached
-				// the game. Drop it and retry later instead of waiting forever.
-				s.state.Pending = nil
-				s.state.LastAction = ""
-				s.state.Failures++
-				s.state.NextDecision = s.now().Add(backoff(s.state.Failures))
-				return s.save("action-not-sent", fmt.Sprintf("%s not delivered (server unreachable); will decide again: %v", name, err))
-			}
-			return s.save("action-uncertain", fmt.Sprintf("%s call failed; inspect live state before any retry: %v", name, err))
-		}
-		p.Accepted = true
-		return s.save("action-accepted", d.Reason)
+		return s.execute(ctx, o, d)
 	}
 	return fmt.Errorf("unreachable intent")
 }
@@ -424,6 +396,59 @@ func readBounded(path string, limit int) string {
 	return string(b[:n])
 }
 
+// execute sends one validated build or research order through Crew's job API,
+// recording it as pending before the call so a lost reply is never resent.
+func (s *supervisor) execute(ctx context.Context, o observation, d decision) error {
+	fingerprint := fmt.Sprintf("%s:%s:%d", d.Intent, d.Item, d.Count)
+	if s.state.FailedAction == fingerprint {
+		return s.save("blocked-repeat", "prior attempt failed or is uncertain; choose a prerequisite or implementation gap")
+	}
+	if d.Intent == "build" && s.state.LastAction == fingerprint && strings.HasPrefix(s.state.LastOutcome, "Crew build directive finished") && !strings.HasSuffix(d.Item, "-science-pack") {
+		return s.save("blocked-repeat", "the same placement was just completed; choose a new quantity or prerequisite")
+	}
+	p := &pendingAction{Intent: d.Intent, Item: d.Item, Target: d.Count, Before: o.Game.count(d.Item), Tick: o.Game.Tick, PreparedAt: s.now().UTC()}
+	s.state.Pending = p
+	s.state.LastAction = fingerprint
+	if err := s.save("action-prepared", d.Reason); err != nil {
+		return err
+	}
+	name := "job_build"
+	var arg any = map[string]any{"item": d.Item, "count": d.Count}
+	if d.Intent == "research" {
+		name = "job_research"
+		arg = nil
+	}
+	if _, err := s.game.Call(ctx, name, arg); err != nil {
+		if notDelivered(err) {
+			s.state.Pending = nil
+			s.state.LastAction = ""
+			s.state.Failures++
+			s.state.NextDecision = s.now().Add(backoff(s.state.Failures))
+			return s.save("action-not-sent", fmt.Sprintf("%s not delivered (server unreachable); will decide again: %v", name, err))
+		}
+		return s.save("action-uncertain", fmt.Sprintf("%s call failed; inspect live state before any retry: %v", name, err))
+	}
+	p.Accepted = true
+	return s.save("action-accepted", d.Reason)
+}
+
+// scienceReflex keeps powered labs fed while research is running, with no
+// model call: craft the current research's packs, then carry them to the labs.
+func scienceReflex(o observation) (decision, bool) {
+	if o.Probe.CurrentResearch == "" || o.Probe.Labs["missing_science_packs"] == 0 {
+		return decision{}, false
+	}
+	for _, pack := range o.Probe.CurrentIngredients {
+		if slices.Contains(o.Recipes.Locked, pack) || !slices.Contains(o.Recipes.Names, pack) {
+			continue
+		}
+		if o.Game.count(pack) < 5 {
+			return decision{Intent: "build", Item: pack, Count: 10, Reason: "reflex: labs need " + pack + " for " + o.Probe.CurrentResearch}, true
+		}
+	}
+	return decision{Intent: "research", Reason: "reflex: carry science packs to labs for " + o.Probe.CurrentResearch}, true
+}
+
 func (s *supervisor) unavailable(detail string) error {
 	return s.save("unavailable", detail)
 }
@@ -496,11 +521,17 @@ func notDelivered(err error) bool {
 	return strings.Contains(msg, "connection refused") || strings.Contains(msg, "read campaign RCON password")
 }
 
+// backoff grows with consecutive failures but never past 10 minutes: an
+// hour-long wait while labs sit empty is worse than a few wasted calls.
 func backoff(n int) time.Duration {
-	if n > 6 {
-		n = 6
+	if n > 3 {
+		n = 3
 	}
-	return time.Duration(1<<n) * time.Minute
+	d := time.Duration(1<<n) * time.Minute
+	if d > 10*time.Minute {
+		d = 10 * time.Minute
+	}
+	return d
 }
 
 func validateDecision(d decision, o observation) error {

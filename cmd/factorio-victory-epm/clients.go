@@ -60,20 +60,21 @@ func (b *bridgeClient) Call(ctx context.Context, name string, arg any) (json.Raw
 }
 
 // This command is fixed and read-only. Model text never reaches the console.
-const victoryProbeCommand = `/sc local f=game.forces.player local p={} for _,v in pairs(f.platforms or {}) do if v.valid then p[#p+1]={name=v.name,location=v.space_location and v.space_location.name or "in-transit"} end end local done={} for n,t in pairs(f.technologies) do if t.researched then done[#done+1]=n end end table.sort(done) local pl={} local lb={} local st={} for k,v in pairs(defines.entity_status) do st[v]=k end for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{force=f,type={"lab","boiler","generator","offshore-pump","furnace","assembling-machine","mining-drill","electric-pole","container","inserter","transport-belt","rocket-silo","solar-panel","accumulator","pipe"}}) do pl[e.name]=(pl[e.name] or 0)+1 if e.type=="lab" then local k=st[e.status] or "unknown" lb[k]=(lb[k] or 0)+1 end end local av={} for n,t in pairs(f.technologies) do if not t.researched and t.enabled then local ok=true for _,q in pairs(t.prerequisites) do if not q.researched then ok=false end end if ok then local tr=t.prototype.research_trigger local d={name=n} if tr then d.trigger=tr.type d.item=tr.item and (type(tr.item)=="table" and tr.item.name or tr.item) or nil d.count=tr.count else d.units=t.research_unit_count local ing={} for _,i in pairs(t.research_unit_ingredients) do ing[#ing+1]=i.name end d.ingredients=ing end av[#av+1]=d end end end rcon.print(helpers.table_to_json({tick=game.tick,seed=game.surfaces.nauvis.map_gen_settings.seed,speed=game.speed,finished=game.finished,continuing=game.finished_but_continuing,platforms=p,rockets=f.rockets_launched,space_age=script.active_mods["space-age"]~=nil,queue=#(f.research_queue or {}),current_research=f.current_research and f.current_research.name or "",researched=done,available=av,placed=pl,labs=lb}))`
+const victoryProbeCommand = `/sc local f=game.forces.player local p={} for _,v in pairs(f.platforms or {}) do if v.valid then p[#p+1]={name=v.name,location=v.space_location and v.space_location.name or "in-transit"} end end local done={} for n,t in pairs(f.technologies) do if t.researched then done[#done+1]=n end end table.sort(done) local pl={} local lb={} local st={} for k,v in pairs(defines.entity_status) do st[v]=k end for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{force=f,type={"lab","boiler","generator","offshore-pump","furnace","assembling-machine","mining-drill","electric-pole","container","inserter","transport-belt","rocket-silo","solar-panel","accumulator","pipe"}}) do pl[e.name]=(pl[e.name] or 0)+1 if e.type=="lab" then local k=st[e.status] or "unknown" lb[k]=(lb[k] or 0)+1 end end local ci={} if f.current_research then for _,i in pairs(f.current_research.research_unit_ingredients) do ci[#ci+1]=i.name end end local av={} for n,t in pairs(f.technologies) do if not t.researched and t.enabled then local ok=true for _,q in pairs(t.prerequisites) do if not q.researched then ok=false end end if ok then local tr=t.prototype.research_trigger local d={name=n} if tr then d.trigger=tr.type d.item=tr.item and (type(tr.item)=="table" and tr.item.name or tr.item) or nil d.count=tr.count else d.units=t.research_unit_count local ing={} for _,i in pairs(t.research_unit_ingredients) do ing[#ing+1]=i.name end d.ingredients=ing end av[#av+1]=d end end end rcon.print(helpers.table_to_json({tick=game.tick,seed=game.surfaces.nauvis.map_gen_settings.seed,speed=game.speed,finished=game.finished,continuing=game.finished_but_continuing,platforms=p,rockets=f.rockets_launched,space_age=script.active_mods["space-age"]~=nil,queue=#(f.research_queue or {}),current_research=f.current_research and f.current_research.name or "",current_ingredients=ci,researched=done,available=av,placed=pl,labs=lb}))`
 
 type victoryProbe struct {
-	Tick            int                    `json:"tick"`
-	Seed            uint32                 `json:"seed"`
-	Speed           float64                `json:"speed"`
-	Finished        bool                   `json:"finished"`
-	Continuing      bool                   `json:"continuing"`
-	SpaceAge        bool                   `json:"space_age"`
-	Rockets         int                    `json:"rockets"`
-	Queue           int                    `json:"queue"`
-	CurrentResearch string                 `json:"current_research"`
-	Researched      luaList[string]        `json:"researched"`
-	Available       luaList[availableTech] `json:"available"`
+	Tick               int                    `json:"tick"`
+	Seed               uint32                 `json:"seed"`
+	Speed              float64                `json:"speed"`
+	Finished           bool                   `json:"finished"`
+	Continuing         bool                   `json:"continuing"`
+	SpaceAge           bool                   `json:"space_age"`
+	Rockets            int                    `json:"rockets"`
+	Queue              int                    `json:"queue"`
+	CurrentResearch    string                 `json:"current_research"`
+	CurrentIngredients luaList[string]        `json:"current_ingredients"`
+	Researched         luaList[string]        `json:"researched"`
+	Available          luaList[availableTech] `json:"available"`
 	// Placed counts player-force buildings on Nauvis by name; Labs counts labs
 	// by entity status (working, no_power, missing_science_packs, ...).
 	Placed    map[string]int    `json:"placed"`
@@ -156,9 +157,12 @@ func (c *claudeClient) Decide(ctx context.Context, o observation) (decision, err
 		}
 		cmd.Env = append(cmd.Env, kv)
 	}
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return decision{}, fmt.Errorf("Claude decision: %w", err)
+		detail := strings.TrimSpace(stderr.String() + " " + string(out))
+		return decision{}, fmt.Errorf("Claude decision: %w: %s", err, clip(detail, 300))
 	}
 	var d decision
 	if err := decodeDecision(out, &d); err != nil {
