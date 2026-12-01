@@ -117,7 +117,10 @@ type state struct {
 	OwnerBlocked bool           `json:"owner_blocked,omitempty"`
 	NextDecision time.Time      `json:"next_decision,omitempty"`
 	Failures     int            `json:"failures,omitempty"`
-	Victory      *victoryProbe  `json:"victory,omitempty"`
+	// UpkeepStreak counts line-upkeep runs since the last delivery or research
+	// job; after two the reflex hand-crafts instead of servicing again.
+	UpkeepStreak int           `json:"upkeep_streak,omitempty"`
+	Victory      *victoryProbe `json:"victory,omitempty"`
 }
 
 type workerManager interface {
@@ -278,6 +281,10 @@ func (s *supervisor) step(ctx context.Context) error {
 	if d, ok := scienceReflex(o); ok {
 		if d.Intent == "hold" {
 			return s.save("line-working", d.Reason)
+		}
+		if d.Intent == "upkeep" && s.state.UpkeepStreak >= 2 && d.Item != "" &&
+			!slices.Contains(o.Recipes.Locked, d.Item) && slices.Contains(o.Recipes.Names, d.Item) {
+			d = decision{Intent: "build", Item: d.Item, Count: 10, Reason: "reflex: line upkeep did not restore " + d.Item + "; hand crafting"}
 		}
 		if d.Intent == "upkeep" && s.now().Before(s.state.NextDecision) {
 			return s.save("cooldown", "waiting for line output after upkeep")
@@ -462,6 +469,11 @@ func scienceReflex(o observation) (decision, bool) {
 		return decision{}, false
 	}
 	for _, pack := range o.Probe.CurrentIngredients {
+		// Labs already holding this pack are waiting on another one; servicing
+		// or crafting more of it is wasted work (live: 60 red held, green missing).
+		if o.Probe.LabPacks[pack] >= 10 {
+			continue
+		}
 		have := o.Game.count(pack)
 		present, working, output := false, false, false
 		for _, assembler := range o.Probe.Assemblers {
@@ -480,13 +492,13 @@ func scienceReflex(o observation) (decision, bool) {
 			continue
 		}
 		if output {
-			return decision{Intent: "upkeep", Reason: "reflex: collect " + pack + " from the line"}, true
+			return decision{Intent: "upkeep", Item: pack, Reason: "reflex: collect " + pack + " from the line"}, true
 		}
 		if working {
 			return decision{Intent: "hold", Reason: "reflex: " + pack + " line is producing for the labs"}, true
 		}
 		if present {
-			return decision{Intent: "upkeep", Reason: "reflex: service " + pack + " line before hand crafting"}, true
+			return decision{Intent: "upkeep", Item: pack, Reason: "reflex: service " + pack + " line before hand crafting"}, true
 		}
 		if slices.Contains(o.Recipes.Locked, pack) || !slices.Contains(o.Recipes.Names, pack) {
 			continue
@@ -530,6 +542,7 @@ func (s *supervisor) checkPending(o observation) error {
 	}
 	startedAfter := o.Plan.Elapsed > 0 && o.Game.Tick-o.Plan.Elapsed >= p.Tick
 	if p.Intent == "upkeep" && p.Accepted && (p.SeenRunning || startedAfter) && o.Plan.Name == "line-upkeep" && o.Plan.State == "done" {
+		s.state.UpkeepStreak++
 		s.state.LastOutcome = fmt.Sprintf("line upkeep completed at tick %d", o.Game.Tick)
 		s.state.Pending = nil
 		s.state.FailedAction = ""
@@ -537,6 +550,7 @@ func (s *supervisor) checkPending(o observation) error {
 		return s.save("action-complete", s.state.LastOutcome)
 	}
 	if p.Intent == "deliver" && p.Accepted && (p.SeenRunning || startedAfter) && o.Plan.Name == "deliver" && o.Plan.State == "done" {
+		s.state.UpkeepStreak = 0
 		s.state.LastOutcome = fmt.Sprintf("delivered line-made %s at tick %d", p.Item, o.Game.Tick)
 		s.state.Pending = nil
 		s.state.FailedAction = ""
@@ -557,6 +571,7 @@ func (s *supervisor) checkPending(o observation) error {
 	// A short job can start and finish between two observations; a build plan
 	// that began after the order was prepared is this order's plan.
 	if p.Intent == "build" && p.Accepted && (p.SeenRunning || startedAfter) && o.Plan.State == "done" && o.Plan.Name == "build" {
+		s.state.UpkeepStreak = 0
 		s.state.LastOutcome = fmt.Sprintf("Crew build directive finished for %s at tick %d; placement count needs game-side audit", p.Item, o.Game.Tick)
 		s.state.FailedAction = ""
 		s.state.Pending = nil
@@ -565,6 +580,7 @@ func (s *supervisor) checkPending(o observation) error {
 	// A delivery can finish between observations; the job reports its last
 	// research outcome with a tick.
 	if p.Intent == "research" && p.Accepted && o.Job.LastResearch != nil && o.Job.LastResearch.Tick >= p.Tick {
+		s.state.UpkeepStreak = 0
 		s.state.LastOutcome = fmt.Sprintf("research job for %s ended %s at tick %d", o.Job.LastResearch.Tech, o.Job.LastResearch.Outcome, o.Job.LastResearch.Tick)
 		s.state.FailedAction = ""
 		s.state.Pending = nil

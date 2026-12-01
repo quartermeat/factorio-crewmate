@@ -536,7 +536,7 @@ func TestScienceReflexServicesExistingLine(t *testing.T) {
 	o.Probe.Labs = map[string]int{"missing_science_packs": 1}
 	o.Probe.Assemblers = luaList[assemblerProbe]{{Recipe: "automation-science-pack", Status: "no_ingredients", ProductsFinished: 11}}
 	d, ok := scienceReflex(o)
-	if !ok || d.Intent != "upkeep" || d.Item != "" {
+	if !ok || d.Intent != "upkeep" || d.Item != "automation-science-pack" {
 		t.Fatalf("stalled line should be serviced, got %+v %v", d, ok)
 	}
 	o.Probe.Assemblers[0].Status = "working"
@@ -636,5 +636,19 @@ func TestHostPlanIsObservedNotLatched(t *testing.T) {
 	}
 	if s.state.OwnerBlocked || s.state.Phase != "host-plan-running" {
 		t.Fatalf("host plan latched: %+v", s.state)
+	}
+}
+
+func TestScienceReflexSkipsPacksLabsAlreadyHold(t *testing.T) {
+	var o observation
+	o.Probe.CurrentResearch = "electric-energy-distribution-1"
+	o.Probe.CurrentIngredients = luaList[string]{"automation-science-pack", "logistic-science-pack"}
+	o.Probe.Labs = map[string]int{"missing_science_packs": 2}
+	o.Probe.LabPacks = map[string]int{"automation-science-pack": 60}
+	o.Probe.Assemblers = luaList[assemblerProbe]{{Recipe: "automation-science-pack", Status: "item_ingredient_shortage"}}
+	o.Recipes.Names = []string{"automation-science-pack", "logistic-science-pack"}
+	d, ok := scienceReflex(o)
+	if !ok || d.Intent != "build" || d.Item != "logistic-science-pack" {
+		t.Fatalf("reflex should work on the missing green pack, got %+v %v", d, ok)
 	}
 }
