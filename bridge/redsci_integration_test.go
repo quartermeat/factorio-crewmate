@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -39,6 +40,9 @@ func TestRedScienceDirectivesCompile(t *testing.T) {
 				}
 				stamps++
 			}
+		}
+		if name == "red-science" && !slices.ContainsFunc(steps, func(step map[string]any) bool { return step["do"] == "power_link" }) {
+			t.Fatalf("%s leaves the belt-end inserter unpowered: no power_link step", name)
 		}
 		if stamps != 1 {
 			t.Fatalf("%s needs one blueprint stamp, got %d", name, stamps)

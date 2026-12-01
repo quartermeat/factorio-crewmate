@@ -430,6 +430,10 @@
       "recipe": "automation-science-pack"
     },
     {
+      "do": "power_link",
+      "radius": 64
+    },
+    {
       "do": "fuel_all",
       "item": "coal",
       "count": 100,
