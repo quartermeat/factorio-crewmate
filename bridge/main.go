@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const version = "0.16.4"
+const version = "0.17.0"
 
 var (
 	address       = flag.String("rcon", "127.0.0.1:27015", "address of the game's RCON port")
@@ -37,6 +37,8 @@ var (
 	chatModel     = flag.String("chat-model", "gpt-oss:20b", "model for -brain ollama (claude and codex use their own default unless -brain-model is set)")
 	brainModel    = flag.String("brain-model", "", "optional model name passed to the claude or codex CLI")
 	chatURL       = flag.String("chat-url", "http://127.0.0.1:11434", "Ollama server URL, for -brain ollama")
+	campaign      = flag.Bool("campaign", false, "run the opt-in, scripted fair-play campaign and write campaign-status.json in -data")
+	resume        = flag.Bool("resume", false, "with -campaign and -save: continue a campaign whose bootstrap was already verified, from that session's save")
 )
 
 func home() string {
@@ -286,6 +288,27 @@ func serve() error {
 	if secret() == "" {
 		return fmt.Errorf("no RCON password; set CREWMATE_RCON_PASSWORD or pass -password")
 	}
+	if *campaign {
+		if *fresh {
+			return fmt.Errorf("campaign never regenerates a world: omit -fresh")
+		}
+		if *resume {
+			if err := checkCampaignResume(*data, *save); err != nil {
+				return err
+			}
+		} else if *save != "" {
+			return fmt.Errorf("campaign starts from a fresh session; to continue one, pass -resume with its -save")
+		}
+		if *data == filepath.Join(home(), ".local/share/factorio-crewmate") || *mods == filepath.Join(home(), ".factorio/mods") {
+			return fmt.Errorf("campaign requires isolated -data and -mods directories")
+		}
+		if !strings.HasPrefix(*address, "127.0.0.1:") {
+			return fmt.Errorf("campaign RCON must bind to 127.0.0.1")
+		}
+		if *address != "127.0.0.1:27016" || *gamePort != 34198 {
+			return fmt.Errorf("campaign requires RCON 127.0.0.1:27016 and game port 34198")
+		}
+	}
 	// A mistyped -brain fails here, before a world is generated or a server started.
 	var brain Brain
 	if *chat {
@@ -337,9 +360,12 @@ func serve() error {
 		"--config", config,
 		"--mod-directory", *mods,
 		"--server-settings", settings,
-		"--rcon-port", port,
-		"--port", strconv.Itoa(*gamePort),
 		"--rcon-password", secret(),
+	}
+	if *campaign {
+		arguments = append(arguments, "--rcon-bind", *address, "--bind", "127.0.0.1:34198")
+	} else {
+		arguments = append(arguments, "--rcon-port", port, "--port", strconv.Itoa(*gamePort))
 	}
 	start := func() (*exec.Cmd, error) {
 		game := exec.Command(*executable, arguments...)
@@ -363,6 +389,9 @@ func serve() error {
 	defer close(stopDaemon)
 	daemon := &Daemon{Address: *address, Password: secret(), Directives: *directives, Personalities: *personalities}
 	go daemon.Run(stopDaemon)
+	if *campaign {
+		go (&Campaign{Daemon: daemon, StatusPath: filepath.Join(*data, "campaign-status.json"), Resume: *resume}).Run(stopDaemon)
+	}
 	if brain != nil {
 		fmt.Fprintf(os.Stderr, "crewmate: chat brain: %s\n", brain.Name())
 		go (&ChatDaemon{Address: *address, Password: secret(), Brain: brain}).Run(stopDaemon)
