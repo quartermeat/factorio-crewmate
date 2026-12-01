@@ -90,14 +90,15 @@ type observation struct {
 }
 
 type pendingAction struct {
-	Intent      string    `json:"intent"`
-	Item        string    `json:"item,omitempty"`
-	Target      int       `json:"target,omitempty"`
-	Before      int       `json:"before,omitempty"`
-	Tick        int       `json:"tick"`
-	PreparedAt  time.Time `json:"prepared_at"`
-	Accepted    bool      `json:"accepted"`
-	SeenRunning bool      `json:"seen_running"`
+	Intent       string    `json:"intent"`
+	Item         string    `json:"item,omitempty"`
+	Target       int       `json:"target,omitempty"`
+	Before       int       `json:"before,omitempty"`
+	PlacedBefore int       `json:"placed_before,omitempty"`
+	Tick         int       `json:"tick"`
+	PreparedAt   time.Time `json:"prepared_at"`
+	Accepted     bool      `json:"accepted"`
+	SeenRunning  bool      `json:"seen_running"`
 }
 
 type state struct {
@@ -411,7 +412,7 @@ func (s *supervisor) execute(ctx context.Context, o observation, d decision) err
 	if d.Intent == "build" && s.state.LastAction == fingerprint && strings.HasPrefix(s.state.LastOutcome, "Crew build directive finished") && !strings.HasSuffix(d.Item, "-science-pack") {
 		return s.save("blocked-repeat", "the same placement was just completed; choose a new quantity or prerequisite")
 	}
-	p := &pendingAction{Intent: d.Intent, Item: d.Item, Target: d.Count, Before: o.Game.count(d.Item), Tick: o.Game.Tick, PreparedAt: s.now().UTC()}
+	p := &pendingAction{Intent: d.Intent, Item: d.Item, Target: d.Count, Before: o.Game.count(d.Item), PlacedBefore: o.Probe.Placed[d.Item], Tick: o.Game.Tick, PreparedAt: s.now().UTC()}
 	s.state.Pending = p
 	s.state.LastAction = fingerprint
 	if err := s.save("action-prepared", d.Reason); err != nil {
@@ -482,6 +483,12 @@ func (s *supervisor) checkPending(o observation) error {
 	if o.Plan.State == "running" {
 		return s.save("observing-action", fmt.Sprintf("plan %s at tick %d", o.Plan.Name, o.Game.Tick))
 	}
+	if p.Intent == "build" && p.Accepted && o.Probe.Placed[p.Item] > p.PlacedBefore {
+		s.state.LastOutcome = fmt.Sprintf("%s placed: %d -> %d at tick %d", p.Item, p.PlacedBefore, o.Probe.Placed[p.Item], o.Game.Tick)
+		s.state.FailedAction = ""
+		s.state.Pending = nil
+		return s.save("action-complete", s.state.LastOutcome)
+	}
 	if p.Intent == "build" && o.Game.count(p.Item) >= p.Target {
 		s.state.LastOutcome = fmt.Sprintf("%s reached %d at tick %d", p.Item, o.Game.count(p.Item), o.Game.Tick)
 		s.state.FailedAction = ""
@@ -516,6 +523,15 @@ func (s *supervisor) checkPending(o observation) error {
 		s.state.LastOutcome = fmt.Sprintf("plan %s: %s", o.Plan.State, o.Plan.Error)
 		s.state.Pending = nil
 		return s.save("blocked-action", s.state.LastOutcome)
+	}
+	// Accepted but never seen running, with Crew idle and no plan for three
+	// minutes: the job never ran (e.g. a server restart dropped it). Clear it
+	// so the campaign can decide again; this is not a failed target.
+	if p.Accepted && !p.SeenRunning && o.Job.State == "idle" && o.Plan.State != "running" && s.now().Sub(p.PreparedAt) > 3*time.Minute {
+		s.state.LastOutcome = "accepted order never ran; cleared after 3 idle minutes"
+		s.state.Pending = nil
+		s.state.LastAction = ""
+		return s.save("action-not-run", s.state.LastOutcome)
 	}
 	if s.now().Sub(p.PreparedAt) > 15*time.Minute {
 		s.state.FailedAction = s.state.LastAction

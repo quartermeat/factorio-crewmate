@@ -545,3 +545,28 @@ func TestFastResearchJobCompletes(t *testing.T) {
 		t.Fatalf("fast research not credited: %+v", s.state)
 	}
 }
+
+func TestAcceptedOrderThatNeverRanExpires(t *testing.T) {
+	s, _, _ := testSupervisor(t, "bootstrap-complete")
+	s.state.Pending = &pendingAction{Intent: "build", Item: "small-electric-pole", Target: 3, Before: 1, Tick: 50, Accepted: true, PreparedAt: s.now().Add(-4 * time.Minute)}
+	o := observation{Game: gameStatus{Tick: 100}, Job: jobStatus{State: "idle"}, Plan: planStatus{State: "done", Name: "salvage"}}
+	if err := s.checkPending(o); err != nil {
+		t.Fatal(err)
+	}
+	if s.state.Pending != nil || s.state.Phase != "action-not-run" {
+		t.Fatalf("stuck: %+v", s.state)
+	}
+}
+
+func TestPlacedCountCompletesBuild(t *testing.T) {
+	s, _, _ := testSupervisor(t, "bootstrap-complete")
+	s.state.Pending = &pendingAction{Intent: "build", Item: "small-electric-pole", Target: 3, PlacedBefore: 1, Tick: 50, Accepted: true, PreparedAt: s.now()}
+	o := observation{Game: gameStatus{Tick: 100}, Job: jobStatus{State: "idle"}}
+	o.Probe.Placed = map[string]int{"small-electric-pole": 4}
+	if err := s.checkPending(o); err != nil {
+		t.Fatal(err)
+	}
+	if s.state.Pending != nil || s.state.Phase != "action-complete" {
+		t.Fatalf("placement not credited: %+v", s.state)
+	}
+}
