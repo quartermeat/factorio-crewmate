@@ -528,3 +528,20 @@ func TestScienceReflexCraftsThenDelivers(t *testing.T) {
 		t.Fatal("reflex fired while labs are working")
 	}
 }
+
+func TestFastResearchJobCompletes(t *testing.T) {
+	s, _, _ := testSupervisor(t, "bootstrap-complete")
+	s.state.Pending = &pendingAction{Intent: "research", Tick: 50, Accepted: true, PreparedAt: s.now()}
+	o := observation{Game: gameStatus{Tick: 100}, Job: jobStatus{State: "idle"}}
+	o.Job.LastResearch = &struct {
+		Tech    string `json:"tech"`
+		Outcome string `json:"outcome"`
+		Tick    int    `json:"tick"`
+	}{"automation", "researched", 90}
+	if err := s.checkPending(o); err != nil {
+		t.Fatal(err)
+	}
+	if s.state.Pending != nil || s.state.Phase != "action-complete" {
+		t.Fatalf("fast research not credited: %+v", s.state)
+	}
+}

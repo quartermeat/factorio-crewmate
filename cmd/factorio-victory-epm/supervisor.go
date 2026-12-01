@@ -58,6 +58,11 @@ func (g gameStatus) count(item string) int {
 type jobStatus struct {
 	State, Kind, Item, Tech, WaitingOn string
 	Count                              int
+	LastResearch                       *struct {
+		Tech    string `json:"tech"`
+		Outcome string `json:"outcome"`
+		Tick    int    `json:"tick"`
+	} `json:"last_research"`
 }
 type planStatus struct {
 	Name, State, Doing, Error string
@@ -488,6 +493,14 @@ func (s *supervisor) checkPending(o observation) error {
 	startedAfter := o.Plan.Elapsed > 0 && o.Game.Tick-o.Plan.Elapsed >= p.Tick
 	if p.Intent == "build" && p.Accepted && (p.SeenRunning || startedAfter) && o.Plan.State == "done" && o.Plan.Name == "build" {
 		s.state.LastOutcome = fmt.Sprintf("Crew build directive finished for %s at tick %d; placement count needs game-side audit", p.Item, o.Game.Tick)
+		s.state.FailedAction = ""
+		s.state.Pending = nil
+		return s.save("action-complete", s.state.LastOutcome)
+	}
+	// A delivery can finish between observations; the job reports its last
+	// research outcome with a tick.
+	if p.Intent == "research" && p.Accepted && o.Job.LastResearch != nil && o.Job.LastResearch.Tick >= p.Tick {
+		s.state.LastOutcome = fmt.Sprintf("research job for %s ended %s at tick %d", o.Job.LastResearch.Tech, o.Job.LastResearch.Outcome, o.Job.LastResearch.Tick)
 		s.state.FailedAction = ""
 		s.state.Pending = nil
 		return s.save("action-complete", s.state.LastOutcome)
