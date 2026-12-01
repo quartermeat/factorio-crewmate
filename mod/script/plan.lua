@@ -12,6 +12,8 @@ local Voice = require("script.voice")
 local Job = require("script.job")
 local Stash = require("script.stash")
 local Salvage = require("script.salvage")
+local Labrow = require("script.labrow")
+local Coalfeed = require("script.coalfeed")
 local Upkeep = require("script.upkeep")
 
 local Plan = {}
@@ -72,6 +74,14 @@ local function advance(plan)
   Voice.record("step_done", plan.name, {step = plan.index, action = plan.steps[plan.index] and plan.steps[plan.index]["do"]})
   plan.index = plan.index + 1
   plan.step_started = game.tick
+  local watch = plan.fuel_watch
+  local next_step = plan.steps[plan.index]
+  if watch and game.tick >= watch.next_tick and
+      (not next_step or next_step["do"] ~= "refuel_grid") then
+    table.insert(plan.steps, plan.index, {["do"] = "refuel_grid", radius = watch.radius,
+      minimum = watch.minimum, reach = watch.reach})
+    watch.next_tick = game.tick + watch.interval
+  end
   if plan.index > #plan.steps then finish(plan) end
 end
 
@@ -115,6 +125,56 @@ local function find_thing(plan, body, name, padding)
 end
 
 local HANDLERS = {}
+local DIRECTION_NAMES = {[0] = "north", [4] = "east", [8] = "south", [12] = "west"}
+
+HANDLERS.coal_feed_scan = function(plan, body, step)
+  local state, detail = Coalfeed.scan(body, plan, step)
+  if not state then return fail(plan, detail) end
+  record(plan, state, detail)
+  if state == "planned" then announce("coal feed: " .. detail .. ".", "goal", "coal-feed") end
+  advance(plan)
+end
+
+HANDLERS.coal_feed_verify = function(plan, body, step)
+  local state, detail = Coalfeed.verify(body, plan, step)
+  if state == "waiting" then return end
+  if not state then return fail(plan, detail) end
+  record(plan, "verified", detail)
+  announce("coal feed: " .. detail .. ".", "milestone")
+  advance(plan)
+end
+
+HANDLERS.lab_expand_prepare = function(plan, body, step)
+  local site, err = Labrow.locate(body, step.radius)
+  if not site then return fail(plan, err) end
+  plan.lab_expand = site
+  record(plan, "found", string.format("fed lab row of %d; next lab at %.1f,%.1f",
+    site.length, site.lab.x, site.lab.y))
+  announce(string.format("extending the powered row of %d labs at %.1f,%.1f.",
+    site.length, site.lab.x, site.lab.y), "goal", "lab-expand")
+  advance(plan)
+end
+
+HANDLERS.lab_expand_mark = function(plan, body, step)
+  local site = plan.lab_expand
+  if not site then return fail(plan, "lab row extension site was not found") end
+  local marked, err = Labrow.mark(body, site)
+  if not marked then return fail(plan, err) end
+  plan.anchor = site.previous
+  plan.site = {{site.lab.x - 8, site.lab.y - 8}, {site.lab.x + 8, site.lab.y + 8}}
+  record(plan, "marked", "new lab and lab-to-lab feeder ghosts")
+  advance(plan)
+end
+
+HANDLERS.lab_expand_verify = function(plan, body, step)
+  local site = plan.lab_expand
+  if not site then return fail(plan, "lab row extension site was not found") end
+  local detail, err = Labrow.verify(body, site)
+  if not detail then return fail(plan, err) end
+  record(plan, "verified", detail)
+  announce(detail .. ".", "milestone")
+  advance(plan)
+end
 
 HANDLERS.salvage = function(plan, body, step)
   local outcome, detail = Salvage.tick(body, plan, step)
@@ -233,12 +293,14 @@ HANDLERS.place = function(plan, body, step)
   -- directive having to guess at coordinates on a map it has never seen.
   -- `near: player` puts it down beside whoever asked instead, and `count`
   -- repeats the step until that many are down.
-  local where = {x = step.x, y = step.y}
-  if not (step.x and step.y) then
+  local where = step.at and marked(plan, step.at) or {x = step.x, y = step.y}
+  local direction = step.direction or (step.at and where and DIRECTION_NAMES[where.direction])
+  if step.at and not where then return fail(plan, "I have not marked " .. step.at) end
+  if not (where.x and where.y) then
     local spot, err = plan.place_target
     if not spot then
       local around = step.near == "player" and player_position(body) or nil
-      spot, err = Hands.free_spot(body, step.entity, Hands.direction(step.direction), around)
+      spot, err = Hands.free_spot(body, step.entity, Hands.direction(direction), around)
     end
     if not spot and step.optional then
       record(plan, "skipped", err)
@@ -265,7 +327,7 @@ HANDLERS.place = function(plan, body, step)
     where = spot
   end
   if not approach(body, where) then return end
-  local built, err = Hands.place(body, {entity = step.entity, direction = step.direction,
+  local built, err = Hands.place(body, {entity = step.entity, direction = direction,
     x = where.x, y = where.y})
   if not built then
     if step.optional then
@@ -277,6 +339,7 @@ HANDLERS.place = function(plan, body, step)
   end
   plan.placed = (plan.placed or 0) + 1
   plan.place_target = nil
+  if step.as then mark(plan, step.as, built.position) end
   record(plan, "placed", step.entity)
   local wanted = tonumber(step.count) or 1
   if plan.placed < wanted and Hands.carrying(body, (Hands.item_for(step.entity))) > 0 then
@@ -291,6 +354,7 @@ HANDLERS.place = function(plan, body, step)
 end
 
 local function target_of(plan, body, step)
+  if step.at then return marked(plan, step.at) end
   if not step.into then return {x = step.x, y = step.y} end
   local reach = tonumber(step.radius) or 32
   local site = plan.site or
@@ -334,8 +398,8 @@ end
 -- once there is more than one: it empties the near oven of its single plate
 -- over and over while the far one sits full and starving. `score` ranks them by
 -- what they hold, and distance only breaks ties.
-local function entity_of(plan, body, name, score)
-  local site = plan.site or
+local function entity_of(plan, body, name, score, at)
+  local site = at and {{at.x - 2, at.y - 2}, {at.x + 2, at.y + 2}} or plan.site or
   {
     {body.position.x - 32, body.position.y - 32},
     {body.position.x + 32, body.position.y + 32},
@@ -364,7 +428,13 @@ HANDLERS.take = function(plan, body, step)
   -- goes back for it.
   -- Go where the plates are. The fullest output first, so a backlog is cleared
   -- rather than left behind for the convenience of a nearer machine holding one.
+  local at = step.at and marked(plan, step.at)
+  if step.at and not at then return fail(plan, "I have not marked " .. step.at) end
   local target = entity_of(plan, body, step.from, function(candidate)
+    if step.at then
+      local dx, dy = candidate.position.x - at.x, candidate.position.y - at.y
+      if dx * dx + dy * dy > 2.25 then return nil end
+    end
     local output = candidate.get_output_inventory()
     local held = 0
     if output then
@@ -376,16 +446,24 @@ HANDLERS.take = function(plan, body, step)
     end
     if held == 0 then return nil end
     return held
-  end)
+  end, at)
   if not target then
     if step.optional then
       record(plan, "skipped", "nothing ready in any " .. tostring(step.from))
       advance(plan)
       return
     end
-    target = entity_of(plan, body, step.from)
+    target = entity_of(plan, body, step.from, nil, at)
   end
   if not target then return fail(plan, "there is no " .. tostring(step.from) .. " here to take from") end
+  if step.wait_ticks then
+    local output = target.get_output_inventory()
+    local ready = output and (step.item and output.get_item_count(step.item) or #output.get_contents()) or 0
+    if ready < (tonumber(step.minimum) or 1) and game.tick - plan.step_started < tonumber(step.wait_ticks) then return end
+    if ready < (tonumber(step.minimum) or 1) then
+      return fail(plan, tostring(step.from) .. " has only " .. ready .. " " .. tostring(step.item))
+    end
+  end
   if not approach(body, target.position) then return end
   local item = step.item
   if not item then
@@ -470,6 +548,54 @@ HANDLERS.fuel_all = function(plan, body, step)
   plan.step_started = game.tick
 end
 
+-- A directive can request periodic boiler tending while its other steps run.
+-- Checks happen at step boundaries, preserving each handler's in-flight state.
+HANDLERS.fuel_watch = function(plan, body, step)
+  plan.fuel_watch = {interval = tonumber(step.interval) or 3600,
+    next_tick = game.tick, radius = tonumber(step.radius) or 1024,
+    minimum = tonumber(step.minimum) or 20, reach = tonumber(step.reach) or 512}
+  record(plan, "watching", "steam boiler fuel")
+  advance(plan)
+end
+
+HANDLERS.refuel_grid = function(plan, body, step)
+  if not plan.grid_boilers then
+    local boilers = body.surface.find_entities_filtered{
+      name = "boiler", position = body.position, radius = step.radius or 1024, force = body.force,
+    }
+    table.sort(boilers, function(a, b) return a.unit_number < b.unit_number end)
+    if #boilers == 0 then return fail(plan, "no steam boilers found to keep fueled") end
+    plan.grid_boilers, plan.grid_index = boilers, 1
+  end
+  local boiler = plan.grid_boilers[plan.grid_index]
+  if not boiler then
+    plan.grid_boilers, plan.grid_index = nil, nil
+    if plan.fuel_watch then plan.fuel_watch.next_tick = game.tick + plan.fuel_watch.interval end
+    advance(plan)
+    return
+  end
+  if not boiler.valid then return fail(plan, "a watched boiler disappeared") end
+  local fuel = boiler.get_fuel_inventory()
+  if fuel and fuel.get_item_count("coal") >= (step.minimum or 20) then
+    plan.grid_index = plan.grid_index + 1
+    plan.step_started = game.tick
+    return
+  end
+  if not approach(body, boiler.position) then return end
+  if Hands.carrying(body, "coal") < 20 then
+    table.insert(plan.steps, plan.index, {["do"] = "mine", resource = "coal",
+      amount = 100, radius = step.reach or 512})
+    plan.step_started = game.tick
+    return
+  end
+  local filled, err, moved = Hands.insert(body, {x = boiler.position.x, y = boiler.position.y,
+    into = "boiler", item = "coal", count = 50})
+  if not filled then return fail(plan, err) end
+  record(plan, "fuelled", string.format("boiler with %d coal", moved))
+  plan.grid_index = plan.grid_index + 1
+  plan.step_started = game.tick
+end
+
 HANDLERS.set_recipe = function(plan, body, step)
   local spot = marked(plan, step.at)
   if not spot then return fail(plan, "I have not marked " .. tostring(step.at)) end
@@ -509,8 +635,6 @@ end
 -- building them until none are left.
 -- Stamping is a map-view action: a player marks out a blueprint from anywhere,
 -- and only building it needs boots on the ground.
-local DIRECTION_NAMES = {[0] = "north", [4] = "east", [8] = "south", [12] = "west"}
-
 HANDLERS.stamp = function(plan, body, step)
   -- "at" may name a mark that an earlier step worked out.
   if type(step.at) == "string" then
@@ -601,7 +725,17 @@ end
 
 HANDLERS.find_resource = function(plan, body, step)
   local found, err = Works.find_resource(body, step.resource, step.radius, step.kind)
-  if not found then return fail(plan, err) end
+  if not found then
+    local attempts = tonumber(step.attempts) or 0
+    if step.explore and attempts < (tonumber(step.max_explore) or 12) then
+      step.attempts = attempts + 1
+      table.insert(plan.steps, plan.index, {["do"] = "explore", distance = step.explore})
+      record(plan, "searching", string.format("%s: exploring leg %d", step.resource, step.attempts))
+      plan.step_started = game.tick
+      return
+    end
+    return fail(plan, err)
+  end
   -- Two marks: the near edge, which is where to walk, and the centre, which is
   -- where a row of drills wants to sit.
   mark(plan, step.as or step.resource, found.position)
@@ -614,6 +748,156 @@ HANDLERS.find_resource = function(plan, body, step)
     announce(string.format("nearest %s is %.0f tiles away, %d tiles of it.", step.resource, found.distance, found.tiles),
       "goal", "find:" .. step.resource)
   end
+  advance(plan)
+end
+
+-- Locate an existing machine for a later layout or connection. This keeps a
+-- follow-on directive independent of marks from the directive that built it.
+HANDLERS.find_machine = function(plan, body, step)
+  local radius = tonumber(step.radius) or 512
+  local best, gap
+  for _, candidate in ipairs(body.surface.find_entities_filtered{
+    name = step.entity, position = body.position, radius = radius, force = body.force,
+  }) do
+    local recipe = step.recipe and candidate.get_recipe() or nil
+    if not step.recipe or (recipe and recipe.name == step.recipe) then
+      local dx, dy = candidate.position.x - body.position.x, candidate.position.y - body.position.y
+      local distance = dx * dx + dy * dy
+      if step.select == "eastmost" then
+        if not best or candidate.position.x > best.position.x then best, gap = candidate, distance end
+      elseif not gap or distance < gap then best, gap = candidate, distance end
+    end
+  end
+  if not best then return fail(plan, "no " .. tostring(step.entity) .. " within " .. radius .. " tiles") end
+  mark(plan, step.as or step.entity, best.position)
+  record(plan, "found", step.entity .. " at " .. string.format("%.1f,%.1f", best.position.x, best.position.y))
+  advance(plan)
+end
+
+-- Taking items off a live belt is a normal player action. This lets a new line
+-- draw plates from the existing science block without reading a player's chest
+-- or creating items. It waits for the belt to carry the requested item.
+HANDLERS.pickup_belt = function(plan, body, step)
+  local wanted = tonumber(step.count) or 1
+  local held = Hands.carrying(body, step.item)
+  if held >= wanted then
+    record(plan, "picked up", string.format("%d %s", held, step.item))
+    advance(plan)
+    return
+  end
+  local centre = step.near and marked(plan, step.near) or body.position
+  if not centre then return fail(plan, "I have not marked " .. tostring(step.near)) end
+  local best, best_gap, best_line
+  for _, belt in ipairs(body.surface.find_entities_filtered{
+    type = "transport-belt", position = centre, radius = tonumber(step.radius) or 96, force = body.force,
+  }) do
+    for index = 1, 2 do
+      local line = belt.get_transport_line(index)
+      if line and line.get_item_count(step.item) > 0 then
+        local dx, dy = belt.position.x - body.position.x, belt.position.y - body.position.y
+        local gap = dx * dx + dy * dy
+        if not best_gap or gap < best_gap then best, best_gap, best_line = belt, gap, line end
+      end
+    end
+  end
+  if not best then
+    if game.tick - plan.step_started > (tonumber(step.ticks) or 3000) then
+      return fail(plan, "no " .. step.item .. " arrived on a belt near " .. tostring(step.near))
+    end
+    return
+  end
+  if not approach(body, best.position) then return end
+  local inventory = body.get_main_inventory()
+  local space = inventory.get_insertable_count(step.item)
+  if space == 0 then return fail(plan, "my pockets are full while taking " .. step.item .. " from the belt") end
+  local moved = best_line.remove_item{name = step.item, count = math.min(wanted - held,
+    best_line.get_item_count(step.item), space)}
+  if moved > 0 then
+    inventory.insert{name = step.item, count = moved}
+    plan.step_started = game.tick
+  end
+end
+
+HANDLERS.check_products = function(plan, body, step)
+  local spot = marked(plan, step.at)
+  if not spot then return fail(plan, "I have not marked " .. tostring(step.at)) end
+  local best, gap
+  for _, candidate in ipairs(body.surface.find_entities_filtered{
+    name = step.entity, position = spot, radius = 1.5, force = body.force,
+  }) do
+    local dx, dy = candidate.position.x - spot.x, candidate.position.y - spot.y
+    local distance = dx * dx + dy * dy
+    if not gap or distance < gap then best, gap = candidate, distance end
+  end
+  if not best then return fail(plan, tostring(step.entity) .. " was not built at " .. step.at) end
+  if best.products_finished >= (tonumber(step.minimum) or 1) then
+    record(plan, "verified", string.format("%s finished %d crafts", step.entity, best.products_finished))
+    advance(plan)
+    return
+  end
+  if game.tick - plan.step_started >= (tonumber(step.ticks) or 3000) then
+    return fail(plan, tostring(step.entity) .. " at " .. step.at .. " produced nothing")
+  end
+end
+
+HANDLERS.fluid_link = function(plan, body, step)
+  local function machine(at, name)
+    local spot = marked(plan, at)
+    if not spot then return nil, "I have not marked " .. tostring(at) end
+    local best, gap
+    for _, candidate in ipairs(body.surface.find_entities_filtered{
+      name = name, position = spot, radius = 1.5, force = body.force,
+    }) do
+      local dx, dy = candidate.position.x - spot.x, candidate.position.y - spot.y
+      local distance = dx * dx + dy * dy
+      if not gap or distance < gap then best, gap = candidate, distance end
+    end
+    if not best then return nil, name .. " was not built at " .. at end
+    return best
+  end
+  local source, err = machine(step.from, step.source)
+  if not source then return fail(plan, err) end
+  local target, target_err = machine(step.to, step.target)
+  if not target then return fail(plan, target_err) end
+  local routed, route_err = Works.fluid_link(body, source, tonumber(step.source_index) or 1,
+    target, tonumber(step.target_index) or 1, step.limit)
+  if not routed then return fail(plan, route_err) end
+  if routed.pipes > 0 then
+    table.insert(plan.steps, plan.index + 1, {["do"] = "make", item = "pipe", count = routed.pipes, radius = step.radius or 512})
+    table.insert(plan.steps, plan.index + 2, {["do"] = "build_ghosts", search = step.search or 512})
+  end
+  record(plan, "marked out", string.format("%d pipes over %d tiles", routed.pipes, routed.length))
+  advance(plan)
+end
+
+HANDLERS.item_link = function(plan, body, step)
+  local function machine(at, name)
+    local spot = marked(plan, at)
+    if not spot then return nil, "I have not marked " .. tostring(at) end
+    local best, gap
+    for _, candidate in ipairs(body.surface.find_entities_filtered{
+      name = name, position = spot, radius = 1.5, force = body.force,
+    }) do
+      local dx, dy = candidate.position.x - spot.x, candidate.position.y - spot.y
+      local distance = dx * dx + dy * dy
+      if not gap or distance < gap then best, gap = candidate, distance end
+    end
+    if not best then return nil, name .. " was not built at " .. at end
+    return best
+  end
+  local source, err = machine(step.from, step.source)
+  if not source then return fail(plan, err) end
+  local target, target_err = machine(step.to, step.target)
+  if not target then return fail(plan, target_err) end
+  local routed, route_err = Works.item_link(body, source, target, step.limit)
+  if not routed then return fail(plan, route_err) end
+  local belt, inserter = "transport-belt", "inserter"
+  table.insert(plan.steps, plan.index + 1, {["do"] = "make", item = belt,
+    count = routed.belts, radius = step.radius or 512})
+  table.insert(plan.steps, plan.index + 2, {["do"] = "make", item = inserter,
+    count = routed.inserters, radius = step.radius or 512})
+  table.insert(plan.steps, plan.index + 3, {["do"] = "build_ghosts", search = step.search or 512})
+  record(plan, "marked out", string.format("%d belts and %d inserters", routed.belts, routed.inserters))
   advance(plan)
 end
 
@@ -729,6 +1013,15 @@ HANDLERS.belt_line = function(plan, body, step)
   if not run then return fail(plan, err) end
   for _, line in ipairs(crew().upkeep_lines or {}) do
     if step.from == line.mark .. "_lane_from" then line.target = target.position end
+  end
+  if step.auto_supply then
+    local belt = step.belt or "transport-belt"
+    local inserter = step.inserter or "inserter"
+    table.insert(plan.steps, plan.index + 1, {["do"] = "make", item = belt,
+      count = run.belts, radius = step.radius or 512})
+    table.insert(plan.steps, plan.index + 2, {["do"] = "make", item = inserter,
+      count = 1, radius = step.radius or 512})
+    table.insert(plan.steps, plan.index + 3, {["do"] = "build_ghosts", search = step.search or 512})
   end
   record(plan, "marked out", string.format("%d belt tiles", run.length))
   advance(plan)
@@ -1019,6 +1312,7 @@ HANDLERS.explore = function(plan, body, step)
   state.explored = state.explored or {}
 
   if not plan.explore_target then
+    plan.explore_gap = nil
     local least, least_count
     for heading = 0, 7 do
       local count = state.explored[heading] or 0
@@ -1457,6 +1751,7 @@ script.on_nth_tick(TICK_RATE, function()
   local step = plan.steps[plan.index]
   local budget = STEP_TIMEOUT
   if step and step["do"] == "build_ghosts" then budget = BUILD_TIMEOUT end
+  if step and step["do"] == "refuel_grid" then budget = 60 * 60 * 8 end
   if game.tick - plan.step_started > budget then
     local where = ""
     if step and step["do"] == "build_ghosts" then

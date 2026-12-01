@@ -1,0 +1,341 @@
+{
+  "name": "chem-science",
+  "title": "Chemical science feeding the shared labs",
+  "description": "Crew builds and runs engine, advanced-circuit, and chemical-science assemblers, with a belt carrying blue packs into the existing red and green lab row. The scripted supply cycle keeps the line running without a model.",
+  "blueprint": "0eNqV0VEOgjAMANC79HsYnIDIVYwxAys2YYWwYSRkd3eA0Q8MCV9Ll/a1aQfIqw6blthCNgAVNRvIzgMYKllV4x8rjZCBMgZ1XhGXgVbFgxgDCU4A8Q1fkO3dRQCyJUs4C1PQX7nTObY+QaxKApra+OKax54eDHexgH56nRMLTm7k0nXusJGLPlzyn4u+nLG1F+5dy6rApRNE81RuXB9Z1L7kdxEBT2zNlB0n8hRHMg5DeQz3qXNvtfqRZg==",
+  "align": "assembling-machine-2",
+  "requires_recipes": [
+    "assembling-machine-2",
+    "engine-unit",
+    "advanced-circuit",
+    "chemical-science-pack",
+    "electronic-circuit",
+    "copper-cable",
+    "pipe",
+    "iron-gear-wheel",
+    "stone-furnace"
+  ],
+  "steps": [
+    {
+      "do": "say",
+      "message": "Building engine, advanced-circuit, and blue-science assemblers by the shared red and green labs."
+    },
+    {
+      "do": "fuel_watch",
+      "radius": 2048,
+      "reach": 512,
+      "minimum": 20,
+      "interval": 3000
+    },
+    {
+      "do": "find_machine",
+      "entity": "lab",
+      "radius": 2048,
+      "select": "eastmost",
+      "as": "chem_lab"
+    },
+    {
+      "do": "pickup_belt",
+      "item": "iron-plate",
+      "count": 400,
+      "near": "chem_lab",
+      "radius": 128,
+      "ticks": 3000
+    },
+    {
+      "do": "pickup_belt",
+      "item": "copper-plate",
+      "count": 180,
+      "near": "chem_lab",
+      "radius": 128,
+      "ticks": 3000
+    },
+    {
+      "do": "make",
+      "item": "assembling-machine-2",
+      "count": 3,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "stone-furnace",
+      "count": 1,
+      "radius": 512
+    },
+    {
+      "do": "find_site",
+      "what": "factory",
+      "near": "chem_lab",
+      "radius": 80,
+      "clearance": 12,
+      "as": "chem_site"
+    },
+    {
+      "do": "stamp",
+      "at": "chem_site",
+      "align": "assembling-machine-2",
+      "radius": 32
+    },
+    {
+      "do": "build_ghosts",
+      "search": 64
+    },
+    {
+      "do": "set_recipe",
+      "at": "assembling-machine-2_1",
+      "entity": "assembling-machine-2",
+      "recipe": "engine-unit"
+    },
+    {
+      "do": "set_recipe",
+      "at": "assembling-machine-2_2",
+      "entity": "assembling-machine-2",
+      "recipe": "advanced-circuit"
+    },
+    {
+      "do": "set_recipe",
+      "at": "assembling-machine-2_3",
+      "entity": "assembling-machine-2",
+      "recipe": "chemical-science-pack"
+    },
+    {
+      "do": "item_link",
+      "from": "assembling-machine-2_3",
+      "source": "assembling-machine-2",
+      "to": "chem_lab",
+      "target": "lab",
+      "limit": 160,
+      "search": 256
+    },
+    {
+      "do": "power_link",
+      "radius": 256,
+      "reach": 512,
+      "types": [
+        "assembling-machine",
+        "inserter"
+      ]
+    },
+    {
+      "do": "find_machine",
+      "entity": "chemical-plant",
+      "recipe": "plastic-bar",
+      "radius": 2048,
+      "as": "plastic_plant"
+    },
+    {
+      "do": "find_machine",
+      "entity": "chemical-plant",
+      "recipe": "sulfur",
+      "radius": 2048,
+      "as": "sulfur_plant"
+    },
+    {
+      "do": "label",
+      "name": "chem_cycle"
+    },
+    {
+      "do": "pickup_belt",
+      "item": "iron-plate",
+      "count": 80,
+      "near": "chem_lab",
+      "radius": 128,
+      "ticks": 3000
+    },
+    {
+      "do": "pickup_belt",
+      "item": "copper-plate",
+      "count": 80,
+      "near": "chem_lab",
+      "radius": 128,
+      "ticks": 3000
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "coal",
+        "amount": 30,
+        "reach": 512
+      },
+      "when": {
+        "carrying": {
+          "item": "coal",
+          "less_than": 20
+        }
+      }
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "at": "stone-furnace_1",
+      "item": "coal",
+      "count": 10,
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "at": "stone-furnace_1",
+      "item": "iron-plate",
+      "count": 20,
+      "optional": true
+    },
+    {
+      "do": "make",
+      "item": "iron-gear-wheel",
+      "count": 2,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "pipe",
+      "count": 4,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "electronic-circuit",
+      "count": 6,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "copper-cable",
+      "count": 12,
+      "radius": 512
+    },
+    {
+      "do": "wait",
+      "ticks": 3000
+    },
+    {
+      "do": "take",
+      "from": "stone-furnace",
+      "at": "stone-furnace_1",
+      "item": "steel-plate",
+      "count": 2,
+      "minimum": 2,
+      "wait_ticks": 3000
+    },
+    {
+      "do": "take",
+      "from": "chemical-plant",
+      "at": "plastic_plant",
+      "item": "plastic-bar",
+      "count": 6,
+      "minimum": 6,
+      "wait_ticks": 3000
+    },
+    {
+      "do": "take",
+      "from": "chemical-plant",
+      "at": "sulfur_plant",
+      "item": "sulfur",
+      "count": 1,
+      "minimum": 1,
+      "wait_ticks": 3000
+    },
+    {
+      "do": "insert",
+      "into": "assembling-machine-2",
+      "at": "assembling-machine-2_1",
+      "item": "steel-plate",
+      "count": 2
+    },
+    {
+      "do": "insert",
+      "into": "assembling-machine-2",
+      "at": "assembling-machine-2_1",
+      "item": "iron-gear-wheel",
+      "count": 2
+    },
+    {
+      "do": "insert",
+      "into": "assembling-machine-2",
+      "at": "assembling-machine-2_1",
+      "item": "pipe",
+      "count": 4
+    },
+    {
+      "do": "insert",
+      "into": "assembling-machine-2",
+      "at": "assembling-machine-2_2",
+      "item": "electronic-circuit",
+      "count": 6
+    },
+    {
+      "do": "insert",
+      "into": "assembling-machine-2",
+      "at": "assembling-machine-2_2",
+      "item": "plastic-bar",
+      "count": 6
+    },
+    {
+      "do": "insert",
+      "into": "assembling-machine-2",
+      "at": "assembling-machine-2_2",
+      "item": "copper-cable",
+      "count": 12
+    },
+    {
+      "do": "wait",
+      "ticks": 3000
+    },
+    {
+      "do": "take",
+      "from": "assembling-machine-2",
+      "at": "assembling-machine-2_1",
+      "item": "engine-unit",
+      "count": 2,
+      "minimum": 2,
+      "wait_ticks": 3000
+    },
+    {
+      "do": "take",
+      "from": "assembling-machine-2",
+      "at": "assembling-machine-2_2",
+      "item": "advanced-circuit",
+      "count": 3,
+      "minimum": 3,
+      "wait_ticks": 3000
+    },
+    {
+      "do": "insert",
+      "into": "assembling-machine-2",
+      "at": "assembling-machine-2_3",
+      "item": "engine-unit",
+      "count": 2
+    },
+    {
+      "do": "insert",
+      "into": "assembling-machine-2",
+      "at": "assembling-machine-2_3",
+      "item": "advanced-circuit",
+      "count": 3
+    },
+    {
+      "do": "insert",
+      "into": "assembling-machine-2",
+      "at": "assembling-machine-2_3",
+      "item": "sulfur",
+      "count": 1
+    },
+    {
+      "do": "check_products",
+      "at": "assembling-machine-2_3",
+      "entity": "assembling-machine-2",
+      "minimum": 1,
+      "ticks": 3000
+    },
+    {
+      "do": "say",
+      "message": "The blue assembler made packs; its belt feeds the shared red and green lab."
+    },
+    {
+      "do": "jump",
+      "to": "chem_cycle",
+      "limit": 500
+    }
+  ]
+}

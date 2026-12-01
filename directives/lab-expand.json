@@ -1,0 +1,24 @@
+{
+  "name": "lab-expand",
+  "title": "Extend the fed lab row",
+  "description": "Find the powered lab-to-lab chain, craft one more lab and inserter from mined and smelted materials, then build and verify the extension.",
+  "requires_recipes": ["lab", "inserter", "small-electric-pole"],
+  "steps": [
+    {"do": "say", "message": "Research is running; I am growing the fed lab row by one lab."},
+    {"do": "lab_expand_prepare", "radius": 640},
+    {"do": "include", "directive": "smelt",
+      "parameters": {"ore": "iron-ore", "plate": "iron-plate", "count": 60,
+        "reach": 512, "loop": "lab_expand_iron_smelt"},
+      "when": {"carrying": {"item": "iron-plate", "less_than": 60}}},
+    {"do": "include", "directive": "smelt",
+      "parameters": {"ore": "copper-ore", "plate": "copper-plate", "count": 25,
+        "reach": 512, "loop": "lab_expand_copper_smelt"},
+      "when": {"carrying": {"item": "copper-plate", "less_than": 25}}},
+    {"do": "make", "item": "lab", "count": 1, "radius": 512},
+    {"do": "make", "item": "inserter", "count": 1, "radius": 512},
+    {"do": "lab_expand_mark"},
+    {"do": "build_ghosts", "search": 24},
+    {"do": "power_link", "radius": 640, "types": ["lab"]},
+    {"do": "lab_expand_verify"}
+  ]
+}

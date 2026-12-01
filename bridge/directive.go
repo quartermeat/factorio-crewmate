@@ -89,10 +89,12 @@ func (d *Directive) validate() error {
 		verb, _ := step["do"].(string)
 		switch verb {
 		case "say", "goto", "stamp", "build_ghosts", "insert", "take", "place", "connect", "wait",
-			"fuel_all", "set_recipe", "find_power", "check_steam", "check_production",
+			"fuel_all", "fuel_watch", "refuel_grid", "set_recipe", "find_power", "find_machine", "pickup_belt", "check_steam", "check_production", "check_products", "fluid_link", "item_link",
 			"find_resource", "find_site", "drill_row", "belt_line", "belt_link", "pole_line", "check_power", "mine",
 			"label", "jump", "include", "make", "craft", "survey", "explore",
 			"shared_chest_place", "stash", "fetch", "power_link", "salvage",
+			"lab_expand_prepare", "lab_expand_mark", "lab_expand_verify",
+			"coal_feed_scan", "coal_feed_verify",
 			"upkeep_scan", "upkeep_fuel", "upkeep_collect", "upkeep_repair", "upkeep_finish":
 		case "":
 			return fmt.Errorf("step %d has no \"do\"", index+1)
@@ -117,15 +119,18 @@ func (d *Directive) resolve(value any, parameters map[string]any) any {
 		}
 		return typed
 	case map[string]any:
+		// Copy: nested maps are shared by every include of the same directive.
+		copied := make(map[string]any, len(typed))
 		for key, nested := range typed {
-			typed[key] = d.resolve(nested, parameters)
+			copied[key] = d.resolve(nested, parameters)
 		}
-		return typed
+		return copied
 	case []any:
+		copied := make([]any, len(typed))
 		for index, nested := range typed {
-			typed[index] = d.resolve(nested, parameters)
+			copied[index] = d.resolve(nested, parameters)
 		}
-		return typed
+		return copied
 	default:
 		return value
 	}
@@ -145,15 +150,18 @@ func (d *Directive) rename(value any, aliases map[string]string) any {
 		}
 		return typed
 	case map[string]any:
+		// Copy: nested maps are shared by every include of the same directive.
+		copied := make(map[string]any, len(typed))
 		for key, nested := range typed {
-			typed[key] = d.rename(nested, aliases)
+			copied[key] = d.rename(nested, aliases)
 		}
-		return typed
+		return copied
 	case []any:
+		copied := make([]any, len(typed))
 		for index, nested := range typed {
-			typed[index] = d.rename(nested, aliases)
+			copied[index] = d.rename(nested, aliases)
 		}
-		return typed
+		return copied
 	default:
 		return value
 	}

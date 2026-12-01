@@ -15,13 +15,14 @@ import (
 )
 
 type config struct {
-	Campaign  string
-	State     string
-	Repo      string
-	Bridge    string
-	Claude    string
-	Worktrees string
-	Interval  time.Duration
+	Campaign    string
+	State       string
+	Repo        string
+	Bridge      string
+	Claude      string
+	Worktrees   string
+	Interval    time.Duration
+	StallWindow time.Duration
 }
 
 func defaults() config {
@@ -31,6 +32,7 @@ func defaults() config {
 		State:    filepath.Join(home, ".local/state/factorio-victory-epm"),
 		Repo:     filepath.Join(home, "work/factorio-crewmate"), Worktrees: filepath.Join(home, "worktrees"),
 		Claude: filepath.Join(home, ".local/bin/claude"), Interval: 30 * time.Second,
+		StallWindow: 15 * time.Minute,
 	}
 }
 
@@ -43,9 +45,10 @@ func main() {
 	flag.StringVar(&cfg.Worktrees, "worktrees", cfg.Worktrees, "parent directory for worker worktrees")
 	flag.StringVar(&cfg.Claude, "claude", cfg.Claude, "Claude CLI")
 	flag.DurationVar(&cfg.Interval, "interval", cfg.Interval, "observation interval")
+	flag.DurationVar(&cfg.StallWindow, "stall-window", cfg.StallWindow, "wall-clock time without progress before declaring a stall")
 	flag.Parse()
-	if flag.NArg() != 0 || cfg.Interval < time.Second {
-		log.Fatal("usage: factorio-victory-epm [-campaign DIR] [-state DIR] [-repo DIR] [-bridge FILE] [-claude FILE] [-interval DURATION]")
+	if flag.NArg() != 0 || cfg.Interval < time.Second || cfg.StallWindow <= 0 {
+		log.Fatal("usage: factorio-victory-epm [-campaign DIR] [-state DIR] [-repo DIR] [-bridge FILE] [-claude FILE] [-interval DURATION] [-stall-window DURATION]")
 	}
 	if cfg.Bridge == "" {
 		cfg.Bridge = filepath.Join(cfg.Campaign, "crewmate")

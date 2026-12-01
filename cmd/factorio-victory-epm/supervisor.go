@@ -119,8 +119,14 @@ type state struct {
 	Failures     int            `json:"failures,omitempty"`
 	// UpkeepStreak counts line-upkeep runs since the last delivery or research
 	// job; after two the reflex hand-crafts instead of servicing again.
-	UpkeepStreak int           `json:"upkeep_streak,omitempty"`
-	Victory      *victoryProbe `json:"victory,omitempty"`
+	UpkeepStreak    int            `json:"upkeep_streak,omitempty"`
+	Victory         *victoryProbe  `json:"victory,omitempty"`
+	Research        researchStatus `json:"research"`
+	TechsResearched int            `json:"techs_researched"`
+	TechsPerHour    float64        `json:"techs_per_hour"`
+	TechSamples     []techSample   `json:"tech_samples,omitempty"`
+	LastProgressAt  time.Time      `json:"last_progress_at,omitempty"`
+	Progress        *progressWatch `json:"progress_watch,omitempty"`
 }
 
 type workerManager interface {
@@ -234,6 +240,7 @@ func (s *supervisor) step(ctx context.Context) error {
 	}
 	s.state.WorldSeed = o.Probe.Seed
 	s.state.GameTick = o.Game.Tick
+	s.recordResearch(o.Probe)
 	if s.state.OwnerBlocked {
 		approved, err := os.ReadFile(filepath.Join(s.cfg.State, "resume-owner"))
 		if err == nil && strings.TrimSpace(string(approved)) == "resume" {
@@ -268,11 +275,17 @@ func (s *supervisor) step(ctx context.Context) error {
 	// The host EPM may run a long directive itself (named one per line in
 	// host-plans). Observe it; never latch it as a foreign owner.
 	if o.Plan.State == "running" && slices.Contains(strings.Fields(readBounded(filepath.Join(s.cfg.State, "host-plans"), 4096)), o.Plan.Name) && s.state.Pending == nil {
+		if s.watchProgress("host:"+planRun(o), o, "") {
+			detail := stallDetail(s.stallWindow(), o)
+			log.Printf("HOST PLAN STALLED: %s", detail)
+			return s.save("host-plan-stalled", detail)
+		}
 		return s.save("host-plan-running", fmt.Sprintf("host directive %s at step %d/%d doing %s; carrying iron-plate %d copper-plate %d coal %d", o.Plan.Name, o.Plan.Step, o.Plan.Steps, o.Plan.Doing, o.Game.count("iron-plate"), o.Game.count("copper-plate"), o.Game.count("coal")))
 	}
 	if s.state.Pending != nil {
-		return s.checkPending(o)
+		return s.checkPending(ctx, o)
 	}
+	s.state.Progress = nil
 	if o.Job.State != "idle" || o.Plan.State == "running" {
 		s.state.OwnerBlocked = true
 		return s.save("blocked-owner", fmt.Sprintf("foreign job %s %s; plan %s %s", o.Job.State, o.Job.Item, o.Plan.Name, o.Plan.State))
@@ -280,7 +293,7 @@ func (s *supervisor) step(ctx context.Context) error {
 	// Scripted reflex first: research must never stall for want of a model.
 	if d, ok := scienceReflex(o); ok {
 		if d.Intent == "hold" {
-			return s.save("line-working", d.Reason)
+			return s.expandOrHold(ctx, o, d.Reason)
 		}
 		if d.Intent == "upkeep" && s.state.UpkeepStreak >= 2 && d.Item != "" &&
 			!slices.Contains(o.Recipes.Locked, d.Item) && slices.Contains(o.Recipes.Names, d.Item) {
@@ -309,6 +322,9 @@ func (s *supervisor) step(ctx context.Context) error {
 	s.state.NextDecision = s.now().Add(2 * time.Minute)
 	switch d.Intent {
 	case "hold":
+		if scienceLineProducing(o) {
+			return s.expandOrHold(ctx, o, d.Reason)
+		}
 		return s.save("holding", d.Reason)
 	case "delegate":
 		if s.state.GapAttempts[d.Gap] >= 5 {
@@ -391,6 +407,7 @@ func (s *supervisor) bootstrapBlocked(ctx context.Context, camp campaignObservat
 	if err != nil {
 		return s.save("blocked-runner", camp.Error+"; game read failed: "+err.Error())
 	}
+	s.recordResearch(o.Probe)
 	o.BootstrapBlocked = true
 	d, err := s.model.Decide(ctx, o)
 	if err == nil {
@@ -431,8 +448,14 @@ func (s *supervisor) execute(ctx context.Context, o observation, d decision) err
 		return s.save("blocked-repeat", "the same placement was just completed; choose a new quantity or prerequisite")
 	}
 	p := &pendingAction{Intent: d.Intent, Item: d.Item, Target: d.Count, Before: o.Game.count(d.Item), PlacedBefore: o.Probe.Placed[d.Item], Tick: o.Game.Tick, PreparedAt: s.now().UTC()}
+	if d.Intent == "expand" {
+		p.PlacedBefore = o.Probe.Placed["lab"]
+		p.Target = p.PlacedBefore + 1
+	}
 	s.state.Pending = p
+	s.state.Progress = nil
 	s.state.LastAction = fingerprint
+	s.watchProgress(actionWatchKey(fingerprint, p), o, p.Item)
 	if err := s.save("action-prepared", d.Reason); err != nil {
 		return err
 	}
@@ -448,6 +471,9 @@ func (s *supervisor) execute(ctx context.Context, o observation, d decision) err
 		name = "request"
 		arg = map[string]any{"directive": "deliver", "player": "victory-epm",
 			"parameters": map[string]any{"item": d.Item, "into": "lab", "count": d.Count, "reach": 512}}
+	} else if d.Intent == "expand" {
+		name = "request"
+		arg = map[string]any{"directive": "lab-expand", "player": "victory-epm"}
 	}
 	if _, err := s.game.Call(ctx, name, arg); err != nil {
 		if notDelivered(err) {
@@ -461,6 +487,35 @@ func (s *supervisor) execute(ctx context.Context, o observation, d decision) err
 	}
 	p.Accepted = true
 	return s.save("action-accepted", d.Reason)
+}
+
+const maxLabRow = 12
+
+func scienceLineProducing(o observation) bool {
+	if o.Probe.CurrentResearch == "" {
+		return false
+	}
+	for _, pack := range o.Probe.CurrentIngredients {
+		for _, assembler := range o.Probe.Assemblers {
+			if assembler.Recipe == pack && assembler.Status == "working" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *supervisor) expandOrHold(ctx context.Context, o observation, reason string) error {
+	count := o.Probe.Placed["lab"]
+	if count < 2 || count >= maxLabRow {
+		return s.save("line-working", fmt.Sprintf("%s; %d labs placed (limit %d)", reason, count, maxLabRow))
+	}
+	d := decision{Intent: "expand", Count: count, Reason: fmt.Sprintf("research running; extend fed lab row from %d labs", count)}
+	fingerprint := fmt.Sprintf("%s:%s:%d", d.Intent, d.Item, d.Count)
+	if s.state.FailedAction == fingerprint {
+		return s.save("line-working", fmt.Sprintf("lab expansion failed at %d labs; %s", count, s.state.LastOutcome))
+	}
+	return s.execute(ctx, o, d)
 }
 
 // scienceReflex lets a built line feed research before ordering hand crafting.
@@ -512,7 +567,7 @@ func (s *supervisor) unavailable(detail string) error {
 	return s.save("unavailable", detail)
 }
 
-func (s *supervisor) checkPending(o observation) error {
+func (s *supervisor) checkPending(ctx context.Context, o observation) error {
 	p := s.state.Pending
 	// An order prepared but never accepted, where the game shows no job and no
 	// plan running two minutes later, never ran (e.g. the server was restarting).
@@ -530,17 +585,53 @@ func (s *supervisor) checkPending(o observation) error {
 			s.state.OwnerBlocked = true
 			return s.save("blocked-owner", "another job replaced the supervisor's research order")
 		}
+	}
+	planOwned := o.Plan.State == "running" && ((p.Intent == "upkeep" && o.Plan.Name == "line-upkeep") ||
+		(p.Intent == "deliver" && o.Plan.Name == "deliver") ||
+		(p.Intent == "expand" && o.Plan.Name == "lab-expand") ||
+		((p.Intent == "build" || p.Intent == "research") && (p.SeenRunning || (p.Accepted && o.Plan.Elapsed > 0 && o.Game.Tick-o.Plan.Elapsed >= p.Tick))))
+	if o.Job.State == "running" || planOwned {
+		key := actionWatchKey(s.state.LastAction, p)
+		if s.watchProgress(key, o, p.Item) {
+			detail := stallDetail(s.stallWindow(), o)
+			if _, err := s.game.Call(ctx, "job_stop", nil); err != nil {
+				detail += "; job_stop failed: " + err.Error()
+			}
+			s.state.FailedAction = s.state.LastAction
+			s.state.LastOutcome = detail
+			s.state.Pending = nil
+			s.state.Progress = nil
+			s.state.Failures++
+			s.state.NextDecision = s.now().Add(backoff(s.state.Failures))
+			return s.save("blocked-action", detail)
+		}
+	}
+	if o.Job.State == "running" {
 		p.SeenRunning = true
 		return s.save("observing-action", fmt.Sprintf("%s at tick %d; plan %s %s %d/%d", s.state.LastAction, o.Game.Tick, o.Plan.Name, o.Plan.State, o.Plan.Step, o.Plan.Steps))
 	}
 	if o.Plan.State == "running" {
 		if (p.Intent == "upkeep" && o.Plan.Name == "line-upkeep") ||
-			(p.Intent == "deliver" && o.Plan.Name == "deliver") {
+			(p.Intent == "deliver" && o.Plan.Name == "deliver") ||
+			(p.Intent == "expand" && o.Plan.Name == "lab-expand") {
 			p.SeenRunning = true
 		}
 		return s.save("observing-action", fmt.Sprintf("plan %s step %d/%d doing %s at tick %d", o.Plan.Name, o.Plan.Step, o.Plan.Steps, o.Plan.Doing, o.Game.Tick))
 	}
 	startedAfter := o.Plan.Elapsed > 0 && o.Game.Tick-o.Plan.Elapsed >= p.Tick
+	if p.Intent == "expand" && p.Accepted && (p.SeenRunning || startedAfter) && o.Plan.Name == "lab-expand" && o.Plan.State == "done" {
+		if o.Probe.Placed["lab"] <= p.PlacedBefore {
+			s.state.FailedAction = s.state.LastAction
+			s.state.LastOutcome = "lab-expand finished without placing a lab"
+			s.state.Pending = nil
+			return s.save("blocked-action", s.state.LastOutcome)
+		}
+		s.state.LastOutcome = fmt.Sprintf("lab row grew from %d to %d at tick %d", p.PlacedBefore, o.Probe.Placed["lab"], o.Game.Tick)
+		s.state.FailedAction = ""
+		s.state.Pending = nil
+		s.state.NextDecision = s.now().Add(2 * time.Minute)
+		return s.save("action-complete", s.state.LastOutcome)
+	}
 	if p.Intent == "upkeep" && p.Accepted && (p.SeenRunning || startedAfter) && o.Plan.Name == "line-upkeep" && o.Plan.State == "done" {
 		s.state.UpkeepStreak++
 		s.state.LastOutcome = fmt.Sprintf("line upkeep completed at tick %d", o.Game.Tick)
@@ -607,7 +698,11 @@ func (s *supervisor) checkPending(o observation) error {
 		s.state.LastAction = ""
 		return s.save("action-not-run", s.state.LastOutcome)
 	}
-	if s.now().Sub(p.PreparedAt) > 15*time.Minute {
+	last := p.PreparedAt
+	if s.state.Progress != nil && s.state.Progress.LastAt.After(last) {
+		last = s.state.Progress.LastAt
+	}
+	if s.now().Sub(last) > s.stallWindow() {
 		s.state.FailedAction = s.state.LastAction
 		s.state.LastOutcome = "prepared action has no verified completion; exact outcome unresolved"
 		s.state.Pending = nil

@@ -1,0 +1,293 @@
+{
+  "name": "oil-block",
+  "title": "Oil extraction, plastic and sulfur",
+  "description": "Crew mines construction materials, drills crude oil, pipes it through basic processing, feeds coal to plastic and water to sulfur, and powers the block from the steam grid.",
+  "blueprint": "0eNqNkNEOgjAMRf+lz8OM6RT3K8YYwKpNRkcGGAnZvzvwgWgg8alp03vubQcobIe1J27BDECl4wbMaYCG7pzbccZ5hWDAkU083ojR9xAEEF/xBSYNYmG5fGBFZW6T2uaRPK+rcBaA3FJL+DGamv7CXVWgjzyxaCigdk0UOR5dIkhutIB+qmGM8INRYiXKKihdIW3/JmVfpHgntVhF3fxhAU/0zaTQe3XUO6WlVAeZZiG8AayqgWA=",
+  "align": "oil-refinery",
+  "requires_recipes": [
+    "pumpjack",
+    "oil-refinery",
+    "chemical-plant",
+    "basic-oil-processing",
+    "plastic-bar",
+    "sulfur",
+    "pipe",
+    "offshore-pump",
+    "electric-mining-drill"
+  ],
+  "steps": [
+    {
+      "do": "say",
+      "message": "Preparing steel, oil extraction, and chemical plants. This will take a while."
+    },
+    {
+      "do": "fuel_watch",
+      "radius": 2048,
+      "reach": 512,
+      "minimum": 20,
+      "interval": 3000
+    },
+    {
+      "do": "include",
+      "directive": "chem-science-smelt",
+      "parameters": {
+        "ore": "iron-ore",
+        "plate": "iron-plate",
+        "count": 900,
+        "loop": "oil_iron_loop",
+        "furnace": "oil_iron_smelter"
+      }
+    },
+    {
+      "do": "include",
+      "directive": "chem-science-steel-smelt",
+      "parameters": {
+        "count": 120
+      }
+    },
+    {
+      "do": "include",
+      "directive": "chem-science-smelt",
+      "parameters": {
+        "ore": "copper-ore",
+        "plate": "copper-plate",
+        "count": 300,
+        "loop": "oil_copper_loop",
+        "furnace": "oil_copper_smelter"
+      }
+    },
+    {
+      "do": "include",
+      "directive": "chem-science-smelt",
+      "parameters": {
+        "ore": "stone",
+        "plate": "stone-brick",
+        "count": 20,
+        "loop": "oil_brick_loop",
+        "furnace": "oil_brick_smelter"
+      }
+    },
+    {
+      "do": "make",
+      "item": "pumpjack",
+      "count": 1,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "oil-refinery",
+      "count": 1,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "chemical-plant",
+      "count": 2,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "offshore-pump",
+      "count": 1,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "electric-mining-drill",
+      "count": 1,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "small-electric-pole",
+      "count": 1,
+      "radius": 512
+    },
+    {
+      "do": "find_resource",
+      "resource": "crude-oil",
+      "radius": 512,
+      "explore": 180,
+      "max_explore": 12,
+      "as": "oil_well"
+    },
+    {
+      "do": "find_site",
+      "what": "factory",
+      "near": "oil_well_centre",
+      "radius": 80,
+      "clearance": 10,
+      "as": "oil_site"
+    },
+    {
+      "do": "stamp",
+      "at": "oil_site",
+      "align": "oil-refinery",
+      "radius": 32
+    },
+    {
+      "do": "build_ghosts",
+      "search": 64
+    },
+    {
+      "do": "place",
+      "entity": "pumpjack",
+      "at": "oil_well",
+      "as": "oil_pumpjack"
+    },
+    {
+      "do": "set_recipe",
+      "at": "oil-refinery_1",
+      "entity": "oil-refinery",
+      "recipe": "basic-oil-processing"
+    },
+    {
+      "do": "set_recipe",
+      "at": "chemical-plant_1",
+      "entity": "chemical-plant",
+      "recipe": "plastic-bar"
+    },
+    {
+      "do": "set_recipe",
+      "at": "chemical-plant_2",
+      "entity": "chemical-plant",
+      "recipe": "sulfur"
+    },
+    {
+      "do": "find_machine",
+      "entity": "lab",
+      "radius": 2048,
+      "as": "oil_science_lab"
+    },
+    {
+      "do": "pickup_belt",
+      "item": "iron-plate",
+      "count": 1000,
+      "near": "oil_science_lab",
+      "radius": 128,
+      "ticks": 3000
+    },
+    {
+      "do": "fluid_link",
+      "from": "oil_pumpjack",
+      "source": "pumpjack",
+      "source_index": 1,
+      "to": "oil-refinery_1",
+      "target": "oil-refinery",
+      "target_index": 1,
+      "limit": 256
+    },
+    {
+      "do": "fluid_link",
+      "from": "oil-refinery_1",
+      "source": "oil-refinery",
+      "source_index": 2,
+      "to": "chemical-plant_1",
+      "target": "chemical-plant",
+      "target_index": 1,
+      "limit": 100
+    },
+    {
+      "do": "fluid_link",
+      "from": "oil-refinery_1",
+      "source": "oil-refinery",
+      "source_index": 2,
+      "to": "chemical-plant_2",
+      "target": "chemical-plant",
+      "target_index": 2,
+      "limit": 100
+    },
+    {
+      "do": "find_machine",
+      "entity": "offshore-pump",
+      "radius": 2048,
+      "as": "steam_pump"
+    },
+    {
+      "do": "find_site",
+      "what": "shore",
+      "near": "steam_pump",
+      "radius": 64,
+      "as": "oil_water_site",
+      "blueprint": ""
+    },
+    {
+      "do": "place",
+      "entity": "offshore-pump",
+      "at": "oil_water_site",
+      "as": "oil_water_pump"
+    },
+    {
+      "do": "fluid_link",
+      "from": "oil_water_pump",
+      "source": "offshore-pump",
+      "source_index": 1,
+      "to": "chemical-plant_2",
+      "target": "chemical-plant",
+      "target_index": 1,
+      "limit": 1024,
+      "search": 1024
+    },
+    {
+      "do": "find_resource",
+      "resource": "coal",
+      "radius": 512,
+      "as": "oil_coal"
+    },
+    {
+      "do": "drill_row",
+      "patch": "oil_coal_centre",
+      "resource": "coal",
+      "drill": "electric-mining-drill",
+      "pole": "small-electric-pole",
+      "count": 1,
+      "minimum": 1,
+      "as": "oil_coal_drill"
+    },
+    {
+      "do": "pickup_belt",
+      "item": "iron-plate",
+      "count": 1000,
+      "near": "oil_science_lab",
+      "radius": 128,
+      "ticks": 3000
+    },
+    {
+      "do": "belt_line",
+      "from": "oil_coal_drill_lane_from",
+      "to": "chemical-plant_1",
+      "entity": "chemical-plant",
+      "limit": 512,
+      "auto_supply": true,
+      "search": 1024
+    },
+    {
+      "do": "power_link",
+      "radius": 1024,
+      "reach": 512,
+      "types": [
+        "mining-drill",
+        "assembling-machine",
+        "inserter"
+      ]
+    },
+    {
+      "do": "check_products",
+      "at": "chemical-plant_1",
+      "entity": "chemical-plant",
+      "minimum": 1,
+      "ticks": 3000
+    },
+    {
+      "do": "check_products",
+      "at": "chemical-plant_2",
+      "entity": "chemical-plant",
+      "minimum": 1,
+      "ticks": 3000
+    },
+    {
+      "do": "say",
+      "message": "Crude oil is turning into plastic and sulfur; the oil block is running."
+    }
+  ]
+}

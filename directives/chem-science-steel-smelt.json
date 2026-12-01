@@ -1,0 +1,89 @@
+{
+  "name": "chem-science-steel-smelt",
+  "title": "Smelt steel for chemical science",
+  "description": "Crew smelts construction materials in its own marked furnace, mining and fueling it by hand until it has enough.",
+  "parameters": {
+    "count": {
+      "default": 120
+    }
+  },
+  "steps": [
+    {
+      "do": "say",
+      "message": "Smelting steel for oil machines and engines."
+    },
+    {
+      "do": "make",
+      "item": "stone-furnace",
+      "count": 1,
+      "radius": 512
+    },
+    {
+      "do": "place",
+      "entity": "stone-furnace",
+      "near": "body",
+      "as": "chem_steel_smelter"
+    },
+    {
+      "do": "label",
+      "name": "chem_steel_loop"
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "coal",
+        "amount": 50,
+        "reach": 512
+      },
+      "when": {
+        "carrying": {
+          "item": "coal",
+          "less_than": 30
+        }
+      }
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "at": "chem_steel_smelter",
+      "item": "coal",
+      "count": 10,
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "at": "chem_steel_smelter",
+      "item": "iron-plate",
+      "count": 50,
+      "optional": true
+    },
+    {
+      "do": "wait",
+      "ticks": 3000
+    },
+    {
+      "do": "take",
+      "from": "stone-furnace",
+      "at": "chem_steel_smelter",
+      "item": "steel-plate",
+      "optional": true
+    },
+    {
+      "do": "jump",
+      "to": "chem_steel_loop",
+      "limit": 500,
+      "when": {
+        "carrying": {
+          "item": "steel-plate",
+          "less_than": "$count"
+        }
+      }
+    },
+    {
+      "do": "say",
+      "message": "Steel is ready."
+    }
+  ]
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -14,19 +15,29 @@ type fakeGame struct {
 	job        string
 	plan       string
 	planName   string
+	planStep   int
+	planDoing  string
 	itemCount  int
 	calls      []string
 	failAction bool
 	probe      victoryProbe
+	requestArg any
 }
 
-func (f *fakeGame) Call(_ context.Context, name string, _ any) (json.RawMessage, error) {
+func (f *fakeGame) Call(_ context.Context, name string, arg any) (json.RawMessage, error) {
 	f.calls = append(f.calls, name)
+	if name == "request" {
+		f.requestArg = arg
+	}
 	if name == "job_build" {
 		if f.failAction {
 			return nil, errors.New("reply lost")
 		}
 		f.job = "running"
+		return json.RawMessage(`{}`), nil
+	}
+	if name == "job_stop" {
+		f.job = "idle"
 		return json.RawMessage(`{}`), nil
 	}
 	switch name {
@@ -38,7 +49,7 @@ func (f *fakeGame) Call(_ context.Context, name string, _ any) (json.RawMessage,
 		}
 		return json.RawMessage(`{"state":"idle"}`), nil
 	case "plan_status":
-		return json.RawMessage(`{"state":"` + f.plan + `","name":"` + f.planName + `"}`), nil
+		return json.RawMessage(fmt.Sprintf(`{"state":%q,"name":%q,"step":%d,"doing":%q}`, f.plan, f.planName, f.planStep, f.planDoing)), nil
 	case "research":
 		return json.RawMessage(`{"researching":false}`), nil
 	case "recipes":
@@ -462,14 +473,14 @@ func TestFastBuildCompletesWithoutSeeingItRun(t *testing.T) {
 	s.state.Pending = &pendingAction{Intent: "build", Item: "lab", Target: 1, Tick: 50, Accepted: true}
 	s.state.LastAction = "build:lab:1"
 	o := observation{Game: gameStatus{Tick: 100}, Job: jobStatus{State: "idle"}, Plan: planStatus{Name: "build", State: "done", Elapsed: 40}}
-	if err := s.checkPending(o); err != nil {
+	if err := s.checkPending(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}
 	if s.state.Pending != nil || s.state.Phase != "action-complete" {
 		t.Fatalf("fast build not credited: %+v", s.state)
 	}
 	s.state.Pending = &pendingAction{Intent: "build", Item: "lab", Target: 1, Tick: 90, Accepted: true, PreparedAt: s.now()}
-	if err := s.checkPending(o); err != nil {
+	if err := s.checkPending(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}
 	if s.state.Pending == nil {
@@ -501,7 +512,7 @@ func TestUnacceptedIdleOrderExpires(t *testing.T) {
 	s, _, _ := testSupervisor(t, "bootstrap-complete")
 	s.state.Pending = &pendingAction{Intent: "build", Item: "lab", Target: 1, Tick: 50, PreparedAt: s.now().Add(-3 * time.Minute)}
 	o := observation{Game: gameStatus{Tick: 100}, Job: jobStatus{State: "idle"}, Plan: planStatus{State: "done", Name: "smelt"}}
-	if err := s.checkPending(o); err != nil {
+	if err := s.checkPending(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}
 	if s.state.Pending != nil || s.state.Phase != "action-not-sent" {
@@ -583,6 +594,68 @@ func TestScienceReflexRequestsUpkeep(t *testing.T) {
 	}
 }
 
+func TestWorkingScienceLineExpandsLabs(t *testing.T) {
+	s, g, m := testSupervisor(t, "bootstrap-complete")
+	g.probe.CurrentResearch = "logistics-2"
+	g.probe.CurrentIngredients = luaList[string]{"logistic-science-pack"}
+	g.probe.Labs = map[string]int{"missing_science_packs": 1}
+	g.probe.Placed = map[string]int{"lab": 4}
+	g.probe.Assemblers = luaList[assemblerProbe]{{Recipe: "logistic-science-pack", Status: "working"}}
+	if err := s.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	arg, ok := g.requestArg.(map[string]any)
+	if !ok || arg["directive"] != "lab-expand" || g.calls[len(g.calls)-1] != "request" || m.calls != 0 {
+		t.Fatalf("lab expansion request missing: arg=%v calls=%v model=%d", g.requestArg, g.calls, m.calls)
+	}
+	if s.state.Pending == nil || s.state.Pending.Intent != "expand" || s.state.Pending.PlacedBefore != 4 {
+		t.Fatalf("lab expansion not tracked: %+v", s.state)
+	}
+	// A completed plan must have both verified itself and raised the lab count.
+	g.probe.Placed["lab"] = 5
+	o := observation{Game: gameStatus{Tick: 200}, Job: jobStatus{State: "idle"},
+		Plan: planStatus{Name: "lab-expand", State: "done", Elapsed: 80}, Probe: g.probe}
+	if err := s.checkPending(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	if s.state.Pending != nil || s.state.Phase != "action-complete" {
+		t.Fatalf("completed lab expansion not credited: %+v", s.state)
+	}
+}
+
+func TestLabExpansionCapAndFailureBackoff(t *testing.T) {
+	s, g, m := testSupervisor(t, "bootstrap-complete")
+	m.decision = decision{Intent: "hold", Reason: "science line producing"}
+	g.probe.CurrentResearch = "logistics-2"
+	g.probe.CurrentIngredients = luaList[string]{"logistic-science-pack"}
+	g.probe.Assemblers = luaList[assemblerProbe]{{Recipe: "logistic-science-pack", Status: "working"}}
+	g.probe.Placed = map[string]int{"lab": maxLabRow}
+	if err := s.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if g.requestArg != nil || s.state.Phase != "line-working" {
+		t.Fatalf("expanded beyond cap: %+v", s.state)
+	}
+	g.probe.Placed["lab"] = 4
+	s.state.Pending = &pendingAction{Intent: "expand", PlacedBefore: 4, Tick: 100, Accepted: true, PreparedAt: s.now()}
+	s.state.LastAction = "expand::4"
+	failed := observation{Game: gameStatus{Tick: 200}, Job: jobStatus{State: "idle"},
+		Plan: planStatus{Name: "lab-expand", State: "failed", Error: "blocked site", Elapsed: 80}}
+	if err := s.checkPending(context.Background(), failed); err != nil {
+		t.Fatal(err)
+	}
+	if s.state.FailedAction != "expand::4" || s.state.Pending != nil {
+		t.Fatalf("lab expansion failure not remembered: %+v", s.state)
+	}
+	s.state.NextDecision = time.Time{}
+	if err := s.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if g.requestArg != nil || s.state.Phase != "line-working" {
+		t.Fatalf("retried failed lab row: %+v", s.state)
+	}
+}
+
 func TestFastResearchJobCompletes(t *testing.T) {
 	s, _, _ := testSupervisor(t, "bootstrap-complete")
 	s.state.Pending = &pendingAction{Intent: "research", Tick: 50, Accepted: true, PreparedAt: s.now()}
@@ -592,7 +665,7 @@ func TestFastResearchJobCompletes(t *testing.T) {
 		Outcome string `json:"outcome"`
 		Tick    int    `json:"tick"`
 	}{"automation", "researched", 90}
-	if err := s.checkPending(o); err != nil {
+	if err := s.checkPending(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}
 	if s.state.Pending != nil || s.state.Phase != "action-complete" {
@@ -604,7 +677,7 @@ func TestAcceptedOrderThatNeverRanExpires(t *testing.T) {
 	s, _, _ := testSupervisor(t, "bootstrap-complete")
 	s.state.Pending = &pendingAction{Intent: "build", Item: "small-electric-pole", Target: 3, Before: 1, Tick: 50, Accepted: true, PreparedAt: s.now().Add(-4 * time.Minute)}
 	o := observation{Game: gameStatus{Tick: 100}, Job: jobStatus{State: "idle"}, Plan: planStatus{State: "done", Name: "salvage"}}
-	if err := s.checkPending(o); err != nil {
+	if err := s.checkPending(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}
 	if s.state.Pending != nil || s.state.Phase != "action-not-run" {
@@ -617,7 +690,7 @@ func TestPlacedCountCompletesBuild(t *testing.T) {
 	s.state.Pending = &pendingAction{Intent: "build", Item: "small-electric-pole", Target: 3, PlacedBefore: 1, Tick: 50, Accepted: true, PreparedAt: s.now()}
 	o := observation{Game: gameStatus{Tick: 100}, Job: jobStatus{State: "idle"}}
 	o.Probe.Placed = map[string]int{"small-electric-pole": 4}
-	if err := s.checkPending(o); err != nil {
+	if err := s.checkPending(context.Background(), o); err != nil {
 		t.Fatal(err)
 	}
 	if s.state.Pending != nil || s.state.Phase != "action-complete" {
@@ -636,6 +709,141 @@ func TestHostPlanIsObservedNotLatched(t *testing.T) {
 	}
 	if s.state.OwnerBlocked || s.state.Phase != "host-plan-running" {
 		t.Fatalf("host plan latched: %+v", s.state)
+	}
+}
+
+func TestStalledActionStopsAndBacksOff(t *testing.T) {
+	s, g, _ := testSupervisor(t, "bootstrap-complete")
+	clock := time.Unix(10000, 0)
+	s.now = func() time.Time { return clock }
+	s.cfg.StallWindow = 15 * time.Minute
+	if err := s.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	g.plan, g.planName, g.planStep, g.planDoing = "running", "smelt", 45, "waiting for plates"
+	if err := s.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(15 * time.Minute)
+	if err := s.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s.state.Pending != nil || s.state.FailedAction != "build:lab:1" || s.state.Phase != "blocked-action" || s.state.NextDecision.Before(clock) {
+		t.Fatalf("stall not failed: %+v", s.state)
+	}
+	if want := "no progress for 15m at plan smelt step 45/0 doing waiting for plates"; s.state.LastOutcome != want {
+		t.Fatalf("outcome %q", s.state.LastOutcome)
+	}
+	stops := 0
+	for _, call := range g.calls {
+		if call == "job_stop" {
+			stops++
+		}
+	}
+	if stops != 1 {
+		t.Fatalf("job_stop calls: %d", stops)
+	}
+}
+
+func TestProgressResetsStallClock(t *testing.T) {
+	s, g, _ := testSupervisor(t, "bootstrap-complete")
+	clock := time.Unix(10000, 0)
+	s.now = func() time.Time { return clock }
+	s.cfg.StallWindow = 15 * time.Minute
+	if err := s.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	g.plan, g.planName, g.planStep = "running", "smelt", 45
+	if err := s.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(14 * time.Minute)
+	g.planStep = 46
+	if err := s.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(14 * time.Minute)
+	if err := s.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s.state.Pending == nil || s.state.Phase != "observing-action" || !s.state.LastProgressAt.Equal(clock.Add(-14*time.Minute)) {
+		t.Fatalf("progress did not reset clock: %+v", s.state)
+	}
+	clock = clock.Add(time.Minute)
+	if err := s.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s.state.Pending != nil || s.state.Phase != "blocked-action" {
+		t.Fatalf("stall did not recur: %+v", s.state)
+	}
+}
+
+func TestHostPlanStallDoesNotStop(t *testing.T) {
+	s, g, _ := testSupervisor(t, "bootstrap-complete")
+	clock := time.Unix(10000, 0)
+	s.now = func() time.Time { return clock }
+	if err := os.WriteFile(filepath.Join(s.cfg.State, "host-plans"), []byte("red-science\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	g.plan, g.planName, g.planStep, g.planDoing = "running", "red-science", 8, "waiting for gear wheels"
+	if err := s.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	other := *s
+	other.state = state{}
+	if err := other.load(); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(15 * time.Minute)
+	if err := other.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if other.state.Phase != "host-plan-stalled" || other.state.OwnerBlocked || other.state.Pending != nil || other.state.LastProgressAt.IsZero() {
+		t.Fatalf("host stall: %+v", other.state)
+	}
+	for _, call := range g.calls {
+		if call == "job_stop" {
+			t.Fatal("stopped host plan")
+		}
+	}
+}
+
+func TestResearchStatusAndTechsPerHour(t *testing.T) {
+	s, g, _ := testSupervisor(t, "bootstrap-complete")
+	clock := time.Unix(10000, 0)
+	s.now = func() time.Time { return clock }
+	g.probe.CurrentResearch = "automation"
+	g.probe.ResearchProgress = 0.1234
+	g.probe.Researched = luaList[string]{"a"}
+	if err := s.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(2 * time.Hour)
+	g.probe.Researched = luaList[string]{"a", "b", "c"}
+	g.probe.ResearchProgress = 0.5
+	if err := s.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s.state.Research.Name != "automation" || s.state.Research.ProgressPct != 50 || s.state.TechsResearched != 3 || s.state.TechsPerHour != 1 {
+		t.Fatalf("research status: %+v", s.state)
+	}
+	other := *s
+	other.state = state{}
+	if err := other.load(); err != nil {
+		t.Fatal(err)
+	}
+	if other.state.TechsPerHour != 1 || len(other.state.TechSamples) != 2 {
+		t.Fatalf("samples lost: %+v", other.state)
+	}
+	clock = clock.Add(7 * time.Hour)
+	other.recordResearch(g.probe)
+	if other.state.TechsPerHour != 0 {
+		t.Fatalf("stale sample counted: %v", other.state.TechsPerHour)
+	}
+	windowEnd := time.Unix(0, 0).Add(8 * time.Hour)
+	rate := techsPerHour([]techSample{{At: windowEnd.Add(-8 * time.Hour), Count: 0}, {At: windowEnd.Add(-3 * time.Hour), Count: 5}, {At: windowEnd, Count: 5}}, windowEnd)
+	if rate != float64(5)/6 {
+		t.Fatalf("rolling six-hour rate: %v", rate)
 	}
 }
 

@@ -1,0 +1,116 @@
+{
+  "name": "chem-science-smelt",
+  "title": "Smelt construction plates for chemical science",
+  "description": "Crew smelts construction materials in its own marked furnace, mining and fueling it by hand until it has enough.",
+  "parameters": {
+    "ore": {
+      "default": "iron-ore"
+    },
+    "plate": {
+      "default": "iron-plate"
+    },
+    "count": {
+      "default": 900
+    },
+    "loop": {
+      "default": "chem_plate_loop"
+    },
+    "furnace": {
+      "default": "chem_smelter"
+    }
+  },
+  "steps": [
+    {
+      "do": "say",
+      "message": "Smelting construction plates in a dedicated furnace."
+    },
+    {
+      "do": "make",
+      "item": "stone-furnace",
+      "count": 1,
+      "radius": 512
+    },
+    {
+      "do": "place",
+      "entity": "stone-furnace",
+      "near": "body",
+      "as": "$furnace"
+    },
+    {
+      "do": "label",
+      "name": "$loop"
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "coal",
+        "amount": 50,
+        "reach": 512
+      },
+      "when": {
+        "carrying": {
+          "item": "coal",
+          "less_than": 30
+        }
+      }
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "$ore",
+        "amount": 50,
+        "reach": 512
+      },
+      "when": {
+        "carrying": {
+          "item": "$ore",
+          "less_than": 50
+        }
+      }
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "at": "$furnace",
+      "item": "coal",
+      "count": 10,
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "at": "$furnace",
+      "item": "$ore",
+      "count": 50,
+      "optional": true
+    },
+    {
+      "do": "wait",
+      "ticks": 3000
+    },
+    {
+      "do": "take",
+      "from": "stone-furnace",
+      "at": "$furnace",
+      "item": "$plate",
+      "optional": true
+    },
+    {
+      "do": "jump",
+      "to": "$loop",
+      "limit": 500,
+      "when": {
+        "carrying": {
+          "item": "$plate",
+          "less_than": "$count"
+        }
+      }
+    },
+    {
+      "do": "say",
+      "message": "Construction plates are ready."
+    }
+  ]
+}

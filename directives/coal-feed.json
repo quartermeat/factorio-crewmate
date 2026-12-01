@@ -1,0 +1,89 @@
+{
+  "name": "coal-feed",
+  "title": "Belt-feed the existing steam boilers",
+  "description": "Find each nearby boiler without a belt-fed inserter, mine coal with electric drills on its steam network, and carry the coal back by belt. Empty boilers receive only a small hand-fed bootstrap.",
+  "requires_recipes": [
+    "electric-mining-drill",
+    "transport-belt",
+    "inserter",
+    "small-electric-pole"
+  ],
+  "parameters": {
+    "radius": {
+      "default": 256,
+      "description": "how far around Crew to inspect boilers"
+    },
+    "reach": {
+      "default": 256,
+      "description": "how far from a boiler to find coal"
+    },
+    "drills": {
+      "default": 2,
+      "description": "electric drills to put on each coal patch"
+    },
+    "belt_limit": {
+      "default": 256,
+      "description": "maximum belt route to a boiler"
+    },
+    "pole": {
+      "default": "small-electric-pole",
+      "description": "pole for the drill row and the run from steam (spacing 7)"
+    },
+    "iron": {
+      "default": 800,
+      "description": "iron plates to carry before marking (belts, drills, inserter)"
+    },
+    "copper": {
+      "default": 250,
+      "description": "copper plates to carry before marking (circuits, poles)"
+    }
+  },
+  "steps": [
+    {
+      "do": "say",
+      "message": "Checking the steam boilers for a coal belt. I will power the drills from the steam they feed."
+    },
+    {
+      "do": "include",
+      "directive": "smelt",
+      "parameters": {
+        "ore": "iron-ore",
+        "plate": "iron-plate",
+        "count": "$iron",
+        "reach": 512,
+        "loop": "coal_feed_iron_smelt"
+      },
+      "when": {
+        "carrying": {
+          "item": "iron-plate",
+          "less_than": "$iron"
+        }
+      }
+    },
+    {
+      "do": "include",
+      "directive": "smelt",
+      "parameters": {
+        "ore": "copper-ore",
+        "plate": "copper-plate",
+        "count": "$copper",
+        "reach": 512,
+        "loop": "coal_feed_copper_smelt"
+      },
+      "when": {
+        "carrying": {
+          "item": "copper-plate",
+          "less_than": "$copper"
+        }
+      }
+    },
+    {
+      "do": "coal_feed_scan",
+      "radius": "$radius",
+      "reach": "$reach",
+      "drills": "$drills",
+      "belt_limit": "$belt_limit",
+      "pole": "$pole"
+    }
+  ]
+}

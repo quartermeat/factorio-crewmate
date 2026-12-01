@@ -147,3 +147,25 @@ func TestMaterialDirectivesForwardTheAmount(t *testing.T) {
 	}
 	t.Fatal("mine-stone has no mine step")
 }
+
+// Two includes of one directive must not share substituted conditions.
+func TestIncludeTwiceKeepsEachConditionsOwnParameters(t *testing.T) {
+	all, err := LoadDirectives("../directives")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := all["coal-feed"].CompileWith(Spot{}, nil, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range plan["steps"].([]map[string]any) {
+		if step["do"] == "jump" && step["to"] == "coal_feed_copper_smelt" {
+			item := step["when"].(map[string]any)["carrying"].(map[string]any)["item"]
+			if item != "copper-plate" {
+				t.Fatalf("copper smelt loop guards on %v", item)
+			}
+			return
+		}
+	}
+	t.Fatal("copper smelt loop missing")
+}

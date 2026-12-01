@@ -350,6 +350,196 @@ function Works.factory_spot(body, centre, radius, accept, clearance)
   end
 end
 
+-- Mark a pipe route between two real fluid ports. Connections come from the
+-- game's own fluidbox geometry, so refinery and chemical-plant rotation and
+-- recipe-specific ports are not guessed from coordinates in a directive.
+function Works.fluid_link(body, source, source_index, target, target_index, limit)
+  local function ports(entity, index)
+    local found = entity.get_fluid_box_pipe_connections(index)
+    return found or {}
+  end
+  local function tile(point)
+    return {x = math.floor(point.x), y = math.floor(point.y)}
+  end
+  local function key(point) return point.x .. "," .. point.y end
+  local surface, force = body.surface, body.force
+  local max_length = tonumber(limit) or 256
+  local path
+  for _, first in ipairs(ports(source, source_index)) do
+    for _, last in ipairs(ports(target, target_index)) do
+      local start, goal = tile(first.target_position), tile(last.target_position)
+      local queue, head = {start}, 1
+      local previous, distance = {[key(start)] = false}, {[key(start)] = 0}
+      local margin = 24
+      local min_x, max_x = math.min(start.x, goal.x) - margin, math.max(start.x, goal.x) + margin
+      local min_y, max_y = math.min(start.y, goal.y) - margin, math.max(start.y, goal.y) + margin
+      local function available(point)
+        if point.x < min_x or point.x > max_x or point.y < min_y or point.y > max_y then return false end
+        if key(point) == key(start) then return true end
+        local position = {x = point.x + 0.5, y = point.y + 0.5}
+        if surface.count_entities_filtered{name = "pipe", position = position, radius = 0.1, force = force} > 0 then
+          return key(point) == key(goal)
+        end
+        for _, candidate in ipairs(surface.find_entities_filtered{
+          name = "entity-ghost", position = position, radius = 0.1, force = force,
+        }) do
+          if candidate.ghost_name == "pipe" then return true end
+        end
+        return surface.can_place_entity{
+          name = "pipe", position = position, force = force,
+          build_check_type = defines.build_check_type.manual,
+        }
+      end
+      if available(goal) then
+        while head <= #queue do
+          local current = queue[head]
+          head = head + 1
+          if key(current) == key(goal) then
+            local candidate = {current}
+            while previous[key(candidate[1])] do
+              table.insert(candidate, 1, previous[key(candidate[1])])
+            end
+            if not path or #candidate < #path then path = candidate end
+            break
+          end
+          if distance[key(current)] < max_length then
+            for _, delta in ipairs{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} do
+              local next_point = {x = current.x + delta[1], y = current.y + delta[2]}
+              local id = key(next_point)
+              if distance[id] == nil and available(next_point) then
+                previous[id] = current
+                distance[id] = distance[key(current)] + 1
+                queue[#queue + 1] = next_point
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  if not path then return nil, "no clear pipe route between " .. source.name .. " and " .. target.name end
+  local count = 0
+  for _, point in ipairs(path) do
+    local position = {x = point.x + 0.5, y = point.y + 0.5}
+    local exists = surface.count_entities_filtered{name = "pipe", position = position, radius = 0.1, force = force} > 0
+    if not exists then
+      for _, candidate in ipairs(surface.find_entities_filtered{
+        name = "entity-ghost", position = position, radius = 0.1, force = force,
+      }) do
+        if candidate.ghost_name == "pipe" then exists = true break end
+      end
+    end
+    if not exists then
+      local placed = ghost(surface, force, "pipe", position, defines.direction.north)
+      if not placed then return nil, "could not mark pipe at " .. key(point) end
+      count = count + 1
+    end
+  end
+  return {pipes = count, length = #path}
+end
+
+-- Carry a machine's output to another machine with two inserters and a belt.
+-- The endpoints are chosen around the real collision boxes; only the layout
+-- between those map-dependent endpoints is routed here.
+function Works.item_link(body, source, target, limit)
+  local surface, force = body.surface, body.force
+  local function sides(entity)
+    local box = entity.bounding_box
+    return {
+      {x = tile_centre(entity.position.x), y = math.floor(box.left_top.y) - 0.5,
+        direction = defines.direction.north, dx = 0, dy = -1},
+      {x = tile_centre(entity.position.x), y = math.floor(box.right_bottom.y) + 0.5,
+        direction = defines.direction.south, dx = 0, dy = 1},
+      {x = math.floor(box.left_top.x) - 0.5, y = tile_centre(entity.position.y),
+        direction = defines.direction.west, dx = -1, dy = 0},
+      {x = math.floor(box.right_bottom.x) + 0.5, y = tile_centre(entity.position.y),
+        direction = defines.direction.east, dx = 1, dy = 0},
+    }
+  end
+  local function id(point) return point.x .. "," .. point.y end
+  local function clear(point, name, direction)
+    return surface.can_place_entity{name = name, position = point, direction = direction,
+      force = force, build_check_type = defines.build_check_type.manual}
+      and surface.count_entities_filtered{name = "entity-ghost",
+        area = footprint(name, point, direction), force = force} == 0
+  end
+  local best
+  for _, output in ipairs(sides(source)) do
+    local out_direction = (output.direction + 8) % 16
+    if clear(output, "inserter", out_direction) then
+      local start = {x = output.x + output.dx, y = output.y + output.dy}
+      if clear(start, "transport-belt", defines.direction.north) then
+        for _, input in ipairs(sides(target)) do
+          if id(input) ~= id(output) and clear(input, "inserter", input.direction) then
+            local goal = {x = input.x + input.dx, y = input.y + input.dy}
+            if clear(goal, "transport-belt", defines.direction.north) then
+              local queue, head = {start}, 1
+              local previous, steps = {[id(start)] = false}, {[id(start)] = 0}
+              local max_length = tonumber(limit) or 256
+              local margin = 24
+              local min_x, max_x = math.min(start.x, goal.x) - margin, math.max(start.x, goal.x) + margin
+              local min_y, max_y = math.min(start.y, goal.y) - margin, math.max(start.y, goal.y) + margin
+              while head <= #queue do
+                local at = queue[head]
+                head = head + 1
+                if id(at) == id(goal) then
+                  local path = {at}
+                  while previous[id(path[1])] do table.insert(path, 1, previous[id(path[1])]) end
+                  if not best or #path < #best.path then
+                    best = {path = path, output = output, input = input}
+                  end
+                  break
+                end
+                if steps[id(at)] < max_length then
+                  for _, delta in ipairs{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} do
+                    local next_point = {x = at.x + delta[1], y = at.y + delta[2]}
+                    local key = id(next_point)
+                    if steps[key] == nil and next_point.x >= min_x and next_point.x <= max_x and
+                        next_point.y >= min_y and next_point.y <= max_y and
+                        clear(next_point, "transport-belt", defines.direction.north) then
+                      steps[key], previous[key] = steps[id(at)] + 1, at
+                      queue[#queue + 1] = next_point
+                    end
+                  end
+                end
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  if not best then return nil, "no clear item route between " .. source.name .. " and " .. target.name end
+  local placed = {}
+  local function add(name, position, direction)
+    local entity = ghost(surface, force, name, position, direction)
+    if not entity then
+      for _, old in ipairs(placed) do if old.valid then old.destroy() end end
+      return false
+    end
+    placed[#placed + 1] = entity
+    return true
+  end
+  if not add("inserter", best.output, (best.output.direction + 8) % 16) or
+      not add("inserter", best.input, best.input.direction) then
+    return nil, "could not mark the output and input inserters"
+  end
+  for index, point in ipairs(best.path) do
+    local next_point = best.path[index + 1]
+    local direction = best.input.direction
+    if next_point then
+      if next_point.x > point.x then direction = defines.direction.east
+      elseif next_point.x < point.x then direction = defines.direction.west
+      elseif next_point.y > point.y then direction = defines.direction.south
+      else direction = defines.direction.north end
+    end
+    if not add("transport-belt", point, direction) then
+      return nil, "the item route became blocked while marking it"
+    end
+  end
+  return {belts = #best.path, inserters = 2}
+end
+
 -- A row of drills facing north, with a clear lane above them for the belt their
 -- output drops onto. The row is slid around the patch to find the line with the
 -- most ore under it.
