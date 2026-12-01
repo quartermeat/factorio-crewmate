@@ -300,6 +300,12 @@ local function target_of(plan, body, step)
   -- Feed the hungriest, not the closest: filling the near oven again while the
   -- far one stands empty is how a second furnace ends up decorative.
   local candidates = body.surface.find_entities_filtered{name = step.into, area = site, force = body.force}
+  -- A machine without power is not worth feeding while one with power waits.
+  local working = {}
+  for _, candidate in pairs(candidates) do
+    if candidate.status ~= defines.entity_status.no_power then working[#working + 1] = candidate end
+  end
+  if #working > 0 then candidates = working end
   local best, best_held, best_gap
   for _, candidate in pairs(candidates) do
     local held = step.item and candidate.get_item_count(step.item) or 0

@@ -369,8 +369,16 @@ local function still_queued(force, tech)
   return false
 end
 
+-- Only labs that can actually run count: packs in an unpowered lab are not
+-- stock, and carrying more there starves the one that works. Falls back to
+-- every lab when none has power, so a first lab still gets its packs.
 local function find_labs(body)
-  return body.surface.find_entities_filtered{type = "lab", force = body.force}
+  local all = body.surface.find_entities_filtered{type = "lab", force = body.force}
+  local powered = {}
+  for _, lab in ipairs(all) do
+    if lab.status ~= defines.entity_status.no_power then powered[#powered + 1] = lab end
+  end
+  return #powered > 0 and powered or all
 end
 
 local function lab_stock(labs, pack)
