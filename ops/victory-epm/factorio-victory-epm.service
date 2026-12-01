@@ -1,0 +1,17 @@
+[Unit]
+Description=Factorio Space Age victory EPM
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin"
+ExecStart=%h/.local/bin/factorio-victory-epm
+Restart=always
+RestartSec=30s
+UMask=0077
+NoNewPrivileges=true
+TimeoutStopSec=20s
+
+[Install]
+WantedBy=default.target

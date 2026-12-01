@@ -1,0 +1,504 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+type decision struct {
+	Intent string `json:"intent"`
+	Item   string `json:"item"`
+	Count  int    `json:"count"`
+	Gap    string `json:"gap"`
+	Reason string `json:"reason"`
+}
+
+type campaignObservation struct {
+	State      string    `json:"state"`
+	Milestone  string    `json:"milestone"`
+	Error      string    `json:"error"`
+	Completed  []string  `json:"completed"`
+	GameTick   int       `json:"game_tick"`
+	ObservedAt time.Time `json:"observed_at"`
+}
+
+type gameStatus struct {
+	Tick int `json:"tick"`
+	Body struct {
+		Missing   bool             `json:"missing"`
+		Inventory luaList[invItem] `json:"inventory"`
+	} `json:"body"`
+	Research  any `json:"research"`
+	Platforms any `json:"platforms"`
+}
+
+type invItem struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+func (g gameStatus) count(item string) int {
+	n := 0
+	for _, v := range g.Body.Inventory {
+		if v.Name == item {
+			n += v.Count
+		}
+	}
+	return n
+}
+
+type jobStatus struct {
+	State, Kind, Item, Tech, WaitingOn string
+	Count                              int
+}
+type planStatus struct {
+	Name, State, Doing, Error string
+	Step, Steps               int
+}
+type recipeStatus struct{ Names, Locked []string }
+
+type observation struct {
+	Campaign     campaignObservation `json:"campaign"`
+	Game         gameStatus          `json:"game"`
+	Job          jobStatus           `json:"job"`
+	Plan         planStatus          `json:"plan"`
+	Research     json.RawMessage     `json:"research"`
+	Recipes      recipeStatus        `json:"recipes"`
+	Probe        victoryProbe        `json:"victory_probe"`
+	LastAction   string              `json:"last_action,omitempty"`
+	LastOutcome  string              `json:"last_outcome,omitempty"`
+	Worker       *workerRecord       `json:"worker,omitempty"`
+	ReviewedGaps []string            `json:"reviewed_gaps,omitempty"`
+	LocalWork    string              `json:"local_work,omitempty"`
+	// BootstrapBlocked means the runner still owns the game but reported a
+	// blocker; only hold and delegate are allowed.
+	BootstrapBlocked bool `json:"bootstrap_blocked,omitempty"`
+}
+
+type pendingAction struct {
+	Intent      string    `json:"intent"`
+	Item        string    `json:"item,omitempty"`
+	Target      int       `json:"target,omitempty"`
+	Before      int       `json:"before,omitempty"`
+	Tick        int       `json:"tick"`
+	PreparedAt  time.Time `json:"prepared_at"`
+	Accepted    bool      `json:"accepted"`
+	SeenRunning bool      `json:"seen_running"`
+}
+
+type state struct {
+	Phase        string         `json:"phase"`
+	Detail       string         `json:"detail"`
+	ObservedAt   time.Time      `json:"observed_at"`
+	GameTick     int            `json:"game_tick"`
+	WorldSeed    uint32         `json:"world_seed,omitempty"`
+	LastAction   string         `json:"last_action,omitempty"`
+	LastOutcome  string         `json:"last_outcome,omitempty"`
+	FailedAction string         `json:"failed_action,omitempty"`
+	Pending      *pendingAction `json:"pending,omitempty"`
+	Worker       *workerRecord  `json:"worker,omitempty"`
+	ReviewedGaps []string       `json:"reviewed_gaps,omitempty"`
+	GapAttempts  map[string]int `json:"gap_attempts,omitempty"`
+	OwnerBlocked bool           `json:"owner_blocked,omitempty"`
+	NextDecision time.Time      `json:"next_decision,omitempty"`
+	Failures     int            `json:"failures,omitempty"`
+	Victory      *victoryProbe  `json:"victory,omitempty"`
+}
+
+type workerManager interface {
+	Start(context.Context, string) (*workerRecord, error)
+	Refresh(context.Context, *workerRecord) (string, error)
+}
+type supervisor struct {
+	cfg     config
+	game    gameClient
+	model   modelClient
+	workers workerManager
+	now     func() time.Time
+	state   state
+}
+
+func (s *supervisor) path() string { return filepath.Join(s.cfg.State, "status.json") }
+func (s *supervisor) load() error {
+	raw, err := os.ReadFile(s.path())
+	if os.IsNotExist(err) {
+		s.state = state{Phase: "starting"}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, &s.state)
+}
+func (s *supervisor) save(phase, detail string) error {
+	previous := s.state.Phase
+	s.state.Phase, s.state.Detail, s.state.ObservedAt = phase, detail, s.now().UTC()
+	if err := writeJSON(s.path(), s.state); err != nil {
+		return err
+	}
+	logPath := filepath.Join(s.cfg.State, "events.jsonl")
+	st, statErr := os.Stat(logPath)
+	if phase != previous || statErr != nil || s.now().Sub(st.ModTime()) >= 5*time.Minute {
+		event, _ := json.Marshal(struct {
+			At     time.Time `json:"at"`
+			Phase  string    `json:"phase"`
+			Detail string    `json:"detail"`
+			Tick   int       `json:"tick"`
+		}{s.state.ObservedAt, phase, detail, s.state.GameTick})
+		f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+		if err != nil {
+			return err
+		}
+		if _, err = f.Write(append(event, '\n')); err != nil {
+			f.Close()
+			return err
+		}
+		if err = f.Close(); err != nil {
+			return err
+		}
+	}
+	log.Printf("%s: %s", phase, detail)
+	return nil
+}
+
+func (s *supervisor) readGame(ctx context.Context, camp campaignObservation) (observation, error) {
+	o := observation{Campaign: camp, LastAction: s.state.LastAction, LastOutcome: s.state.LastOutcome, Worker: s.state.Worker, ReviewedGaps: s.state.ReviewedGaps, LocalWork: readBounded(localWorkPath(s.cfg), 16<<10)}
+	for _, call := range []struct {
+		name string
+		dest any
+	}{{"status", &o.Game}, {"job_status", &o.Job}, {"plan_status", &o.Plan}, {"research", &o.Research}, {"recipes", &o.Recipes}} {
+		raw, err := s.game.Call(ctx, call.name, nil)
+		if err != nil {
+			return o, fmt.Errorf("%s: %w", call.name, err)
+		}
+		if err := json.Unmarshal(raw, call.dest); err != nil {
+			return o, fmt.Errorf("%s JSON: %w", call.name, err)
+		}
+	}
+	p, err := s.game.Probe(ctx)
+	if err != nil {
+		return o, err
+	}
+	o.Probe = p
+	if o.Game.Tick == 0 || o.Probe.Tick == 0 || o.Game.Tick != o.Probe.Tick && o.Probe.Tick < o.Game.Tick {
+		return o, fmt.Errorf("inconsistent game ticks")
+	}
+	return o, nil
+}
+
+func (s *supervisor) step(ctx context.Context) error {
+	var camp campaignObservation
+	raw, err := os.ReadFile(filepath.Join(s.cfg.Campaign, "data/campaign-status.json"))
+	if err != nil {
+		return s.unavailable(fmt.Sprintf("campaign status: %v", err))
+	}
+	if err := json.Unmarshal(raw, &camp); err != nil {
+		return s.unavailable(fmt.Sprintf("campaign status JSON: %v", err))
+	}
+	if camp.State != "bootstrap-complete" {
+		if camp.State == "blocked" {
+			return s.bootstrapBlocked(ctx, camp)
+		}
+		return s.save("waiting-runner", fmt.Sprintf("%s: %s at tick %d", camp.State, camp.Milestone, camp.GameTick))
+	}
+	o, err := s.readGame(ctx, camp)
+	if err != nil {
+		return s.unavailable(err.Error())
+	}
+	if s.state.WorldSeed != 0 && o.Probe.Seed != s.state.WorldSeed {
+		return s.save("blocked-lineage", "world seed changed; refusing to treat a new world as campaign progress")
+	}
+	if s.state.GameTick != 0 && o.Game.Tick < s.state.GameTick {
+		return s.save("blocked-lineage", "game tick moved backward; inspect campaign save lineage")
+	}
+	if o.Probe.Speed != 0 && o.Probe.Speed != 1 {
+		return s.save("blocked-fair-play", "game speed differs from one")
+	}
+	s.state.WorldSeed = o.Probe.Seed
+	s.state.GameTick = o.Game.Tick
+	if s.state.OwnerBlocked {
+		approved, err := os.ReadFile(filepath.Join(s.cfg.State, "resume-owner"))
+		if err == nil && strings.TrimSpace(string(approved)) == "resume" {
+			s.state.OwnerBlocked = false
+			os.Remove(filepath.Join(s.cfg.State, "resume-owner"))
+			return s.save("owner-acknowledged", "host returned control to supervisor")
+		}
+		return s.save("blocked-owner", "human or another controller has priority; awaiting explicit resume")
+	}
+	if !o.Probe.SpaceAge {
+		return s.save("blocked-target", "live game does not have Space Age enabled")
+	}
+	if o.Probe.Finished || o.Probe.Continuing {
+		atEdge := false
+		for _, p := range o.Probe.Platforms {
+			if strings.Contains(strings.ToLower(p.Location), "solar-system-edge") {
+				atEdge = true
+			}
+		}
+		if atEdge {
+			s.state.Victory = &o.Probe
+			return s.save("victory", "engine finished and platform observed at solar-system-edge")
+		}
+		return s.save("blocked-evidence", "engine finished but no platform at solar-system-edge in probe")
+	}
+	if s.state.Victory != nil {
+		s.state.Victory = nil
+	}
+	if done, err := s.handleWorker(ctx); done {
+		return err
+	}
+	if s.state.Pending != nil {
+		return s.checkPending(o)
+	}
+	if o.Job.State != "idle" || o.Plan.State == "running" {
+		s.state.OwnerBlocked = true
+		return s.save("blocked-owner", fmt.Sprintf("foreign job %s %s; plan %s %s", o.Job.State, o.Job.Item, o.Plan.Name, o.Plan.State))
+	}
+	if s.now().Before(s.state.NextDecision) {
+		return s.save("cooldown", "waiting before next Claude decision")
+	}
+	d, err := s.model.Decide(ctx, o)
+	if err != nil {
+		s.state.Failures++
+		s.state.NextDecision = s.now().Add(backoff(s.state.Failures))
+		return s.save("provider-retry", err.Error())
+	}
+	if err := validateDecision(d, o); err != nil {
+		s.state.Failures++
+		s.state.NextDecision = s.now().Add(backoff(s.state.Failures))
+		return s.save("invalid-decision", err.Error())
+	}
+	s.state.Failures = 0
+	s.state.NextDecision = s.now().Add(2 * time.Minute)
+	switch d.Intent {
+	case "hold":
+		return s.save("holding", d.Reason)
+	case "delegate":
+		if s.state.GapAttempts[d.Gap] >= 5 {
+			return s.save("blocked-gap", "five supervised workers used for this gap; host review required")
+		}
+		return s.delegate(ctx, d)
+	case "build", "research":
+		fingerprint := fmt.Sprintf("%s:%s:%d", d.Intent, d.Item, d.Count)
+		if s.state.FailedAction == fingerprint {
+			return s.save("blocked-repeat", "prior attempt failed or is uncertain; choose a prerequisite or implementation gap")
+		}
+		if s.state.LastAction == fingerprint && strings.HasPrefix(s.state.LastOutcome, "Crew build directive finished") {
+			return s.save("blocked-repeat", "the same placement was just completed; choose a new quantity or prerequisite")
+		}
+		p := &pendingAction{Intent: d.Intent, Item: d.Item, Target: d.Count, Before: o.Game.count(d.Item), Tick: o.Game.Tick, PreparedAt: s.now().UTC()}
+		s.state.Pending = p
+		s.state.LastAction = fingerprint
+		if err := s.save("action-prepared", d.Reason); err != nil {
+			return err
+		}
+		name := "job_build"
+		var arg any = map[string]any{"item": d.Item, "count": d.Count}
+		if d.Intent == "research" {
+			name = "job_research"
+			arg = nil
+		}
+		if _, err := s.game.Call(ctx, name, arg); err != nil {
+			return s.save("action-uncertain", fmt.Sprintf("%s call failed; inspect live state before any retry: %v", name, err))
+		}
+		p.Accepted = true
+		return s.save("action-accepted", d.Reason)
+	}
+	return fmt.Errorf("unreachable intent")
+}
+
+// handleWorker supervises an outstanding worker. It reports done=true when
+// this cycle is fully handled. A failed worker is recorded and cleared, with
+// backoff, so the next decision can choose again instead of latching.
+func (s *supervisor) handleWorker(ctx context.Context) (bool, error) {
+	w := s.state.Worker
+	if w == nil {
+		return false, nil
+	}
+	if w.Verified {
+		approved, err := os.ReadFile(filepath.Join(s.cfg.State, "approved-worker-id"))
+		if err == nil && strings.TrimSpace(string(approved)) == w.ID {
+			s.state.ReviewedGaps = append(s.state.ReviewedGaps, w.Gap)
+			s.state.Worker = nil
+			s.state.NextDecision = s.now().Add(10 * time.Minute)
+			os.Remove(filepath.Join(s.cfg.State, "approved-worker-id"))
+			return true, s.save("integration-acknowledged", "host approved worker integration; resuming campaign decisions")
+		}
+	}
+	phase, err := s.workers.Refresh(ctx, w)
+	if err != nil {
+		return true, s.unavailable("worker check: " + err.Error())
+	}
+	if phase == "blocked-worker" {
+		s.state.LastOutcome = fmt.Sprintf("worker %s for gap %s failed: %s", w.ID, w.Gap, w.Detail)
+		s.state.Worker = nil
+		s.state.Failures++
+		s.state.NextDecision = s.now().Add(backoff(s.state.Failures))
+		return true, s.save("worker-failed", s.state.LastOutcome)
+	}
+	return true, s.save(phase, fmt.Sprintf("gap %s: %s", w.Gap, w.Detail))
+}
+
+func (s *supervisor) delegate(ctx context.Context, d decision) error {
+	if s.state.GapAttempts[d.Gap] >= 5 {
+		return s.save("blocked-gap", "five supervised workers used for gap "+d.Gap+"; host review required")
+	}
+	if s.state.GapAttempts == nil {
+		s.state.GapAttempts = map[string]int{}
+	}
+	s.state.GapAttempts[d.Gap]++
+	s.state.LastAction = "delegate:" + d.Gap
+	w, err := s.workers.Start(ctx, d.Gap)
+	if err != nil {
+		s.state.LastOutcome = fmt.Sprintf("worker start for gap %s failed: %v", d.Gap, err)
+		s.state.Failures++
+		s.state.NextDecision = s.now().Add(backoff(s.state.Failures))
+		return s.save("worker-failed", s.state.LastOutcome)
+	}
+	s.state.Worker = w
+	return s.save("worker-running", d.Reason)
+}
+
+// bootstrapBlocked lets Claude diagnose a runner blocker and delegate a fix
+// while the runner keeps ownership of the game: no game-changing calls.
+func (s *supervisor) bootstrapBlocked(ctx context.Context, camp campaignObservation) error {
+	if done, err := s.handleWorker(ctx); done {
+		return err
+	}
+	if s.now().Before(s.state.NextDecision) {
+		return s.save("blocked-runner", camp.Error)
+	}
+	o, err := s.readGame(ctx, camp)
+	if err != nil {
+		return s.save("blocked-runner", camp.Error+"; game read failed: "+err.Error())
+	}
+	o.BootstrapBlocked = true
+	d, err := s.model.Decide(ctx, o)
+	if err == nil {
+		err = validateDecision(d, o)
+	}
+	if err != nil {
+		s.state.Failures++
+		s.state.NextDecision = s.now().Add(backoff(s.state.Failures))
+		return s.save("blocked-runner", camp.Error+"; diagnosis failed: "+err.Error())
+	}
+	s.state.Failures = 0
+	s.state.NextDecision = s.now().Add(2 * time.Minute)
+	if d.Intent == "delegate" {
+		return s.delegate(ctx, d)
+	}
+	return s.save("blocked-runner", camp.Error+"; EPM: "+d.Reason)
+}
+
+func readBounded(path string, limit int) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	b := make([]byte, limit)
+	n, _ := io.ReadFull(f, b)
+	return string(b[:n])
+}
+
+func (s *supervisor) unavailable(detail string) error {
+	return s.save("unavailable", detail)
+}
+
+func (s *supervisor) checkPending(o observation) error {
+	p := s.state.Pending
+	if o.Job.State == "running" {
+		if p.Intent == "build" && (o.Job.Kind != "build" || o.Job.Item != p.Item || o.Job.Count != p.Target) {
+			s.state.OwnerBlocked = true
+			return s.save("blocked-owner", "another job replaced the supervisor's order")
+		}
+		if p.Intent == "research" && o.Job.Kind != "research" {
+			s.state.OwnerBlocked = true
+			return s.save("blocked-owner", "another job replaced the supervisor's research order")
+		}
+		p.SeenRunning = true
+		return s.save("observing-action", fmt.Sprintf("%s at tick %d; plan %s %s %d/%d", s.state.LastAction, o.Game.Tick, o.Plan.Name, o.Plan.State, o.Plan.Step, o.Plan.Steps))
+	}
+	if o.Plan.State == "running" {
+		return s.save("observing-action", fmt.Sprintf("plan %s at tick %d", o.Plan.Name, o.Game.Tick))
+	}
+	if p.Intent == "build" && o.Game.count(p.Item) >= p.Target {
+		s.state.LastOutcome = fmt.Sprintf("%s reached %d at tick %d", p.Item, o.Game.count(p.Item), o.Game.Tick)
+		s.state.FailedAction = ""
+		s.state.Pending = nil
+		return s.save("action-complete", s.state.LastOutcome)
+	}
+	if p.Intent == "build" && p.Accepted && p.SeenRunning && o.Plan.State == "done" && o.Plan.Name == "build" {
+		s.state.LastOutcome = fmt.Sprintf("Crew build directive finished for %s at tick %d; placement count needs game-side audit", p.Item, o.Game.Tick)
+		s.state.FailedAction = ""
+		s.state.Pending = nil
+		return s.save("action-complete", s.state.LastOutcome)
+	}
+	if p.Intent == "research" && p.Accepted && p.SeenRunning {
+		s.state.LastOutcome = fmt.Sprintf("research feeding job ended at tick %d; technology still needs evidence", o.Game.Tick)
+		s.state.FailedAction = ""
+		s.state.Pending = nil
+		return s.save("action-complete", s.state.LastOutcome)
+	}
+	if o.Plan.State == "failed" || o.Plan.State == "blocked" {
+		s.state.FailedAction = s.state.LastAction
+		s.state.LastOutcome = fmt.Sprintf("plan %s: %s", o.Plan.State, o.Plan.Error)
+		s.state.Pending = nil
+		return s.save("blocked-action", s.state.LastOutcome)
+	}
+	if s.now().Sub(p.PreparedAt) > 15*time.Minute {
+		s.state.FailedAction = s.state.LastAction
+		s.state.LastOutcome = "prepared action has no verified completion; exact outcome unresolved"
+		s.state.Pending = nil
+		return s.save("blocked-action", s.state.LastOutcome)
+	}
+	return s.save("action-uncertain", "action outcome unresolved; refusing duplicate order")
+}
+
+func backoff(n int) time.Duration {
+	if n > 6 {
+		n = 6
+	}
+	return time.Duration(1<<n) * time.Minute
+}
+
+func validateDecision(d decision, o observation) error {
+	if len(d.Reason) == 0 || len(d.Reason) > 300 {
+		return fmt.Errorf("decision needs a concise reason")
+	}
+	if o.BootstrapBlocked && d.Intent != "hold" && d.Intent != "delegate" {
+		return fmt.Errorf("runner owns the game during bootstrap; only hold or delegate allowed")
+	}
+	switch d.Intent {
+	case "hold":
+		if d.Item != "" || d.Gap != "" || d.Count != 0 {
+			return fmt.Errorf("hold has unexpected fields")
+		}
+	case "build":
+		if d.Gap != "" || d.Count < 1 || d.Count > 100 || !slices.Contains(o.Recipes.Names, d.Item) || slices.Contains(o.Recipes.Locked, d.Item) {
+			return fmt.Errorf("build item is not an unlocked recipe with count 1..100")
+		}
+	case "research":
+		if d.Item != "" || d.Gap != "" || d.Count != 0 {
+			return fmt.Errorf("research has unexpected fields")
+		}
+		if o.Probe.Queue == 0 && o.Probe.CurrentResearch == "" {
+			return fmt.Errorf("no existing research queue observed")
+		}
+	case "delegate":
+		if _, ok := gaps[d.Gap]; d.Item != "" || d.Count != 0 || !ok {
+			return fmt.Errorf("unknown delegate gap")
+		}
+	default:
+		return fmt.Errorf("unknown intent %q", d.Intent)
+	}
+	return nil
+}
