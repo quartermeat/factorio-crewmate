@@ -448,3 +448,11 @@ func TestHostOwnedGapIsNotDelegated(t *testing.T) {
 		t.Fatalf("delegated host-owned gap: %+v", s.state)
 	}
 }
+
+func TestDecisionAcceptsFencedJSON(t *testing.T) {
+	var d decision
+	raw := "```json\n{\"intent\":\"hold\",\"item\":\"\",\"count\":0,\"gap\":\"\",\"reason\":\"wait\"}\n```"
+	if err := decodeDecision([]byte(raw), &d); err != nil || d.Intent != "hold" {
+		t.Fatalf("%v %+v", err, d)
+	}
+}

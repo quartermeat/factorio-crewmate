@@ -60,20 +60,32 @@ func (b *bridgeClient) Call(ctx context.Context, name string, arg any) (json.Raw
 }
 
 // This command is fixed and read-only. Model text never reaches the console.
-const victoryProbeCommand = `/sc local f=game.forces.player local p={} for _,v in pairs(f.platforms or {}) do if v.valid then p[#p+1]={name=v.name,location=v.space_location and v.space_location.name or "in-transit"} end end local done={} for n,t in pairs(f.technologies) do if t.researched then done[#done+1]=n end end table.sort(done) rcon.print(helpers.table_to_json({tick=game.tick,seed=game.surfaces.nauvis.map_gen_settings.seed,speed=game.speed,finished=game.finished,continuing=game.finished_but_continuing,platforms=p,rockets=f.rockets_launched,space_age=script.active_mods["space-age"]~=nil,queue=#(f.research_queue or {}),current_research=f.current_research and f.current_research.name or "",researched=done}))`
+const victoryProbeCommand = `/sc local f=game.forces.player local p={} for _,v in pairs(f.platforms or {}) do if v.valid then p[#p+1]={name=v.name,location=v.space_location and v.space_location.name or "in-transit"} end end local done={} for n,t in pairs(f.technologies) do if t.researched then done[#done+1]=n end end table.sort(done) local av={} for n,t in pairs(f.technologies) do if not t.researched and t.enabled then local ok=true for _,q in pairs(t.prerequisites) do if not q.researched then ok=false end end if ok then local tr=t.prototype.research_trigger local d={name=n} if tr then d.trigger=tr.type d.item=tr.item and (type(tr.item)=="table" and tr.item.name or tr.item) or nil d.count=tr.count else d.units=t.research_unit_count local ing={} for _,i in pairs(t.research_unit_ingredients) do ing[#ing+1]=i.name end d.ingredients=ing end av[#av+1]=d end end end rcon.print(helpers.table_to_json({tick=game.tick,seed=game.surfaces.nauvis.map_gen_settings.seed,speed=game.speed,finished=game.finished,continuing=game.finished_but_continuing,platforms=p,rockets=f.rockets_launched,space_age=script.active_mods["space-age"]~=nil,queue=#(f.research_queue or {}),current_research=f.current_research and f.current_research.name or "",researched=done,available=av}))`
 
 type victoryProbe struct {
-	Tick            int               `json:"tick"`
-	Seed            uint32            `json:"seed"`
-	Speed           float64           `json:"speed"`
-	Finished        bool              `json:"finished"`
-	Continuing      bool              `json:"continuing"`
-	SpaceAge        bool              `json:"space_age"`
-	Rockets         int               `json:"rockets"`
-	Queue           int               `json:"queue"`
-	CurrentResearch string            `json:"current_research"`
-	Researched      luaList[string]   `json:"researched"`
-	Platforms       luaList[platform] `json:"platforms"`
+	Tick            int                    `json:"tick"`
+	Seed            uint32                 `json:"seed"`
+	Speed           float64                `json:"speed"`
+	Finished        bool                   `json:"finished"`
+	Continuing      bool                   `json:"continuing"`
+	SpaceAge        bool                   `json:"space_age"`
+	Rockets         int                    `json:"rockets"`
+	Queue           int                    `json:"queue"`
+	CurrentResearch string                 `json:"current_research"`
+	Researched      luaList[string]        `json:"researched"`
+	Available       luaList[availableTech] `json:"available"`
+	Platforms       luaList[platform]      `json:"platforms"`
+}
+
+// availableTech is a technology whose prerequisites are researched. Trigger
+// technologies unlock by doing (craft, mine, build), not by lab research.
+type availableTech struct {
+	Name        string          `json:"name"`
+	Trigger     string          `json:"trigger,omitempty"`
+	Item        string          `json:"item,omitempty"`
+	Count       int             `json:"count,omitempty"`
+	Units       int             `json:"units,omitempty"`
+	Ingredients luaList[string] `json:"ingredients,omitempty"`
 }
 
 type platform struct {
@@ -116,7 +128,7 @@ type modelClient interface {
 }
 type claudeClient struct{ binary, scratch string }
 
-const decisionPrompt = `You are the standing engineering project manager for one fair Factorio Space Age campaign. Pursue the solar system edge and verified engine victory. The game body performs work through scripted jobs; your decision only starts one job or requests one implementation gap. Never propose cheats, teleport, console mutation, a new world, or moving another game's processes. Choose the first concrete unmet prerequisite based on this observation. If the available job API cannot do it, select a gap for a supervised coding worker. Do not repeat an action whose target is already met. The observation's local_work lists existing local code and prior work; prefer gaps that reuse it. When bootstrap_blocked is true the runner still owns the game: only hold or delegate are allowed, so diagnose the runner's blocker from campaign, plan and body telemetry and delegate the matching gap (navigation for a body that cannot move or reach resources). A gap listed in reviewed_gaps is already integrated and only awaits deployment: hold instead of delegating it again. Return exactly one JSON object with keys intent, item, count, gap, reason. intent is hold, build, research, or delegate. build means existing Crew job_build for one real unlocked recipe; count is 1..100 and means an additional quantity for smelting, a pocket target for hand crafting, or a placement quantity for buildable entities. research means feed the existing queue only. delegate gap is one of power, research_queue, automation, space_travel, victory_evidence, navigation. hold means wait or report a blocker. Keep reason short and concrete. JSON only.`
+const decisionPrompt = `You are the standing engineering project manager for one fair Factorio Space Age campaign. Pursue the solar system edge and verified engine victory. The game body performs work through scripted jobs; your decision only starts one job or requests one implementation gap. Never propose cheats, teleport, console mutation, a new world, or moving another game's processes. Choose the first concrete unmet prerequisite based on this observation. victory_probe.available lists technologies whose prerequisites are done: one with a trigger (e.g. craft-item lab x1) is unlocked by doing that with a build action; one with units needs a powered lab with those science packs. If the available job API cannot do it, select a gap for a supervised coding worker. Do not repeat an action whose target is already met. The observation's local_work lists existing local code and prior work; prefer gaps that reuse it. When bootstrap_blocked is true the runner still owns the game: only hold or delegate are allowed, so diagnose the runner's blocker from campaign, plan and body telemetry and delegate the matching gap (navigation for a body that cannot move or reach resources). A gap listed in reviewed_gaps is already integrated and only awaits deployment: hold instead of delegating it again. Return exactly one JSON object with keys intent, item, count, gap, reason. intent is hold, build, research, or delegate. build means existing Crew job_build for one real unlocked recipe; count is 1..100 and means an additional quantity for smelting, a pocket target for hand crafting, or a placement quantity for buildable entities. research means feed the existing queue only. delegate gap is one of power, research_queue, automation, space_travel, victory_evidence, navigation. hold means wait or report a blocker. Keep reason short and concrete. JSON only.`
 
 func (c *claudeClient) Decide(ctx context.Context, o observation) (decision, error) {
 	input, err := json.Marshal(o)
@@ -152,8 +164,22 @@ func (c *claudeClient) Decide(ctx context.Context, o observation) (decision, err
 	return d, nil
 }
 
+// stripFences removes one surrounding Markdown code fence, which models add
+// despite being asked for bare JSON.
+func stripFences(s string) string {
+	if !strings.HasPrefix(s, "```") {
+		return s
+	}
+	s = strings.TrimPrefix(s, "```")
+	if nl := strings.IndexByte(s, '\n'); nl >= 0 {
+		s = s[nl+1:]
+	}
+	s = strings.TrimSpace(s)
+	return strings.TrimSpace(strings.TrimSuffix(s, "```"))
+}
+
 func decodeDecision(raw []byte, out *decision) error {
-	trimmed := strings.TrimSpace(string(raw))
+	trimmed := stripFences(strings.TrimSpace(string(raw)))
 	dec := json.NewDecoder(strings.NewReader(trimmed))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(out); err != nil {
