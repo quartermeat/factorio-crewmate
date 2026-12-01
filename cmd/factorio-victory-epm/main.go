@@ -15,12 +15,13 @@ import (
 )
 
 type config struct {
-	Campaign string
-	State    string
-	Repo     string
-	Bridge   string
-	Claude   string
-	Interval time.Duration
+	Campaign  string
+	State     string
+	Repo      string
+	Bridge    string
+	Claude    string
+	Worktrees string
+	Interval  time.Duration
 }
 
 func defaults() config {
@@ -28,8 +29,8 @@ func defaults() config {
 	return config{
 		Campaign: filepath.Join(home, ".local/share/crewmate-campaign"),
 		State:    filepath.Join(home, ".local/state/factorio-victory-epm"),
-		Repo:     filepath.Join(home, "work/factorio-crewmate"),
-		Claude:   filepath.Join(home, ".local/bin/claude"), Interval: 30 * time.Second,
+		Repo:     filepath.Join(home, "work/factorio-crewmate"), Worktrees: filepath.Join(home, "worktrees"),
+		Claude: filepath.Join(home, ".local/bin/claude"), Interval: 30 * time.Second,
 	}
 }
 
@@ -39,6 +40,7 @@ func main() {
 	flag.StringVar(&cfg.State, "state", cfg.State, "persistent supervisor state directory")
 	flag.StringVar(&cfg.Repo, "repo", cfg.Repo, "integrated crewmate repository")
 	flag.StringVar(&cfg.Bridge, "bridge", "", "campaign bridge binary (default: campaign/crewmate)")
+	flag.StringVar(&cfg.Worktrees, "worktrees", cfg.Worktrees, "parent directory for worker worktrees")
 	flag.StringVar(&cfg.Claude, "claude", cfg.Claude, "Claude CLI")
 	flag.DurationVar(&cfg.Interval, "interval", cfg.Interval, "observation interval")
 	flag.Parse()

@@ -422,3 +422,15 @@ func TestBootstrapBlockedRejectsBuild(t *testing.T) {
 		}
 	}
 }
+
+func TestBootstrapBlockedHoldsIntegratedGap(t *testing.T) {
+	s, _, m := testSupervisor(t, "blocked")
+	s.state.ReviewedGaps = []string{"navigation"}
+	m.decision = decision{Intent: "delegate", Gap: "navigation", Reason: "body frozen"}
+	if err := s.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s.state.Worker != nil || s.workers.(*fakeWorkers).calls != 0 || s.state.Phase != "blocked-runner" {
+		t.Fatalf("re-delegated integrated gap: %+v", s.state)
+	}
+}

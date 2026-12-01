@@ -59,7 +59,7 @@ func (w *bridgeWorkers) Start(ctx context.Context, gap string) (*workerRecord, e
 	}
 	stamp := time.Now().UTC().Format("20060102T150405")
 	branch := "worker/victory-" + gap + "-" + stamp
-	worktree := filepath.Join(filepath.Dir(w.cfg.Repo), "factorio-victory-"+gap+"-"+stamp)
+	worktree := filepath.Join(w.cfg.Worktrees, "factorio-victory-"+gap+"-"+stamp)
 	if _, err := runCommand(ctx, w.cfg.Repo, "git", "worktree", "add", "-b", branch, worktree, "master"); err != nil {
 		return nil, err
 	}
@@ -152,7 +152,9 @@ func (w *bridgeWorkers) Refresh(ctx context.Context, rec *workerRecord) (string,
 				summary = strings.TrimSpace(x)
 			}
 		}
-		if status != "done" || checks != "pass" || summary == "" || !filepath.IsAbs(detailPath) {
+		// Sandboxed workers often cannot run socket-based checks, so "partial" is
+		// accepted here; the host gate below runs the tests for real.
+		if status != "done" || (checks != "pass" && checks != "partial") || summary == "" || !filepath.IsAbs(detailPath) {
 			rec.Detail = "worker did not report a checked completion; inspect " + job.ResultPath
 			return "blocked-worker", nil
 		}

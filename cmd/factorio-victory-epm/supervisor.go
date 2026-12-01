@@ -497,6 +497,9 @@ func validateDecision(d decision, o observation) error {
 		if _, ok := gaps[d.Gap]; d.Item != "" || d.Count != 0 || !ok {
 			return fmt.Errorf("unknown delegate gap")
 		}
+		if o.BootstrapBlocked && slices.Contains(o.ReviewedGaps, d.Gap) {
+			return fmt.Errorf("gap %s already integrated; awaiting live deploy and runner resume", d.Gap)
+		}
 	default:
 		return fmt.Errorf("unknown intent %q", d.Intent)
 	}
