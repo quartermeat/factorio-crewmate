@@ -10,6 +10,7 @@ local Craft = require("script.craft")
 local Personality = require("script.personality")
 local Voice = require("script.voice")
 local Job = require("script.job")
+local Camera = require("script.camera")
 local reply = Voice.reply
 
 -- Summoning never needs a personality. A primary (and secondary) may be passed to
@@ -36,6 +37,24 @@ end
 
 local interface =
 {
+  camera_follow = guarded(function(argument)
+    local state, err = Camera.follow(argument.player, argument.zoom)
+    if not state then return fail(err) end
+    return ok(state)
+  end),
+
+  camera_stop = guarded(function(argument)
+    local state, err = Camera.stop(argument.player)
+    if not state then return fail(err) end
+    return ok(state)
+  end),
+
+  camera_status = guarded(function(argument)
+    local state, err = Camera.status(argument.player)
+    if not state then return fail(err) end
+    return ok(state)
+  end),
+
   status = guarded(function()
     local state = Senses.status()
     state.job = Job.status()
