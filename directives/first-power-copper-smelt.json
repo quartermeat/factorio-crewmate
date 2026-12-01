@@ -91,12 +91,6 @@
         "carrying": {
           "item": "$fuel",
           "less_than": "$fuel_count"
-        },
-        "machine": {
-          "entity": "stone-furnace",
-          "item": "$fuel",
-          "within": "$reach",
-          "at_most": 3
         }
       }
     },

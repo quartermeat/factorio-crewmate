@@ -58,12 +58,6 @@
         "carrying": {
           "item": "coal",
           "less_than": 20
-        },
-        "machine": {
-          "entity": "stone-furnace",
-          "item": "coal",
-          "within": 24,
-          "at_most": 3
         }
       }
     },
@@ -199,12 +193,6 @@
         "carrying": {
           "item": "coal",
           "less_than": 20
-        },
-        "machine": {
-          "entity": "stone-furnace",
-          "item": "coal",
-          "within": 24,
-          "at_most": 3
         }
       }
     },
