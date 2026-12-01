@@ -306,6 +306,15 @@ local function target_of(plan, body, step)
     if candidate.status ~= defines.entity_status.no_power then working[#working + 1] = candidate end
   end
   if #working > 0 then candidates = working end
+  -- The hungriest oven is no use if it is busy with a different ore: a copper
+  -- furnace holds no iron ore, so it looks hungriest and refuses every load.
+  if step.item then
+    local willing = {}
+    for _, candidate in pairs(candidates) do
+      if candidate.can_insert{name = step.item, count = 1} then willing[#willing + 1] = candidate end
+    end
+    if #willing > 0 then candidates = willing end
+  end
   local best, best_held, best_gap
   for _, candidate in pairs(candidates) do
     local held = step.item and candidate.get_item_count(step.item) or 0
