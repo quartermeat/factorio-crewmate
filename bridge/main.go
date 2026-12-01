@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const version = "0.26.2"
+const version = "0.27.0"
 
 var (
 	address       = flag.String("rcon", "127.0.0.1:27015", "address of the game's RCON port")

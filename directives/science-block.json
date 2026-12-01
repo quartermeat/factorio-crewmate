@@ -1,0 +1,442 @@
+{
+  "name": "science-block",
+  "title": "Belt-fed red and green science block",
+  "description": "Crew builds electric drills, ore and plate belts, a furnace and assembler block, and a lab chain consuming both red and green science from the steam grid.",
+  "blueprint": "0eNqdnN1u4zYQhd9F19aCQ1L8yasUi8JJ1FSALRu2XDQI8u61k8ZKuxr7nLnabGB95lBzhuTRKG/N4+bU7w/DODUPb83wtBuPzcNvb81xeBnXm8vvxvW2bx6azfqxeV81w/jc/908yPvPVdOP0zAN/ecFH/95/X08bR/7w/kDq68Lp8N6PO53h6l97DdTs2r2u+P5st14gZ9RbfnRrZrX8w/ifnTnr3geDv3T5wfi++oXsofJciWn/4PLAjjgQxahyPFKXh+P/fZxM4wv7Xb99Ocw9q38ynf/0uMZvoDrjLiyjEskLt4eXTbilNEVEvd1z90yrhpxSrDiVt8FogYnXrl+1skwHvvDdP6lev+SwvAAw3+L4z/5Kn4JGQDk19RooUWAkbRhLSlfOoAY70xWIiarYJOViWGJkpdSiETQZrwCjFao4LwDmOKY2+iFmC8lVO+ZYWHrypzzx+16s2n7zfnjh+Gp3e82/cJE+tuVxkcjr1N4nZGnpZxPHPBevJnDpTu4wuGuN1ubvmobnjZ7wdlmT6lLQWzD03CenD1/W28hkOtmm28vnCFagco+IXS3V+Lr9dpSHNIdQLgHyLcB7t71yBJwDUO78ZWBaMkdkarfdkzVj0jVbyu1OEXPDPNj3gFoYFZRFBqJbQfK7PADS+bOWDHh6ESiM47uSHTB0ZFEVxwdOHTncLQn0cQpXEg0fgxvHYnGD+IsOeLeAUnGtcjeQ1yKbOLhSiTV0uFCJCXe4Tok61LCZUgW04SrkLTCEi7CSpJxDQopwkSIkFRhwlUopAwTLkMhdZhwHQopxIQLUUglJlyJQkox41IUUotZDO4xiCaMaVKNGVejJ9WYcTV6Uo2ZWBNJNeZv1sW0Ox8Y/zgdxvXTkgsSP7ll0apGnLt5q1gVw7tQFOXglisakrsRUXGEjagFVBhTWouneDSeW3eoBMIrVOOJDESLp0PjuXiTekCQ/+zvRZQpihZSQUO6uNMXUFzEIJbDXE0Vf646iqJ4KFXgwiD+RkwVchbm/YkWVOAwWlTRcLCNyJPJ2hnIASInA9lD5Gw55kNki4HgIHLlyRBYnOPJgpGFJ3uM7HlywMiBJ0eMbNBgh5ENGkwY2aDBjJENGizQM15XeKcNJFfeaMPI4njHCss6EZ6MKUU8T8bULRb/DiNHnoxVUeloMghONBicC4N7B+Zc4clgzlWejOWcdwYvEyMLT8ZSw3uaDIIDDQbnIhpO9FjSeYtZgGWdTwY0mHbZYnFg6GJAg/lReTRGDo4nY9MRhCdj9zB4nowlXgg8Ge3PM5joKNpgoqNog4mOog0mOoo2mOgo2mCig+hoMNFRtMFER9EGEx1FG0x0FG0w0VF0Z3hggRVroslDirYMKKPOfHlC0YUvTyi68uUJRBNNHhJJtPDlCUV7vjyh6MCXJxQdLS9yYJoh+jxaPbOX0cmAxjZPRKfHjMZ2T0Srx4zGtk9Er0erb3IW0USzx4zG3LwkBjRm5xHtHjMa8/OS5eUnzBxLjBwdh2Zb4q+NCFl7O4TsiZ/b5lRitvWJ68Bi6xTXgdXYK64SM9kbP+9cVCLZHu/jXaK1Q157SCeZfIHEu7tE9hWS7rvpskhkFSPuLjJZkeq7UDkb41aBxQgMGrAagVo6FmcEXqrxMtHw+K7F1rhieHYAknnrEiVbvEsQbTmjYTu3YtkUouxZZafxuT+8HHbnf+920/4KXzXT6/6zx2F/mprF7yqW76r6V+1Ok/pdhh5hbL9RDT3CINnQIwySDT3CINnSIwyiLT3CINrSIwyiLT3CINrSIwyiLT3CINrSIwyhvbP0CINoS49wQUqud5Y/XrFwgvu5aoap354x85/vWDV/9Yfjxwe65GsXfeecz07K+/s/xQz5YA==",
+  "align": "stone-furnace",
+  "requires_recipes": [
+    "electric-mining-drill",
+    "stone-furnace",
+    "assembling-machine-1",
+    "lab",
+    "inserter",
+    "transport-belt",
+    "small-electric-pole",
+    "automation-science-pack",
+    "logistic-science-pack",
+    "underground-belt"
+  ],
+  "steps": [
+    {
+      "do": "say",
+      "message": "Gathering ore, smelting construction plates, and building the red and green science block. This will take a while."
+    },
+    {
+      "do": "include",
+      "directive": "science-block-iron-smelt"
+    },
+    {
+      "do": "include",
+      "directive": "science-block-copper-smelt"
+    },
+    {
+      "do": "find_power",
+      "radius": 640,
+      "as": "power_pole"
+    },
+    {
+      "do": "include",
+      "directive": "science-block-power"
+    },
+    {
+      "do": "make",
+      "item": "electric-mining-drill",
+      "count": 6,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "stone-furnace",
+      "count": 6,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "assembling-machine-1",
+      "count": 8,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "lab",
+      "count": 4,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "inserter",
+      "count": 40,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "underground-belt",
+      "count": 2,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "transport-belt",
+      "count": 600,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "small-electric-pole",
+      "count": 150,
+      "radius": 512
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "coal",
+        "amount": 2000,
+        "reach": 512
+      }
+    },
+    {
+      "do": "find_resource",
+      "resource": "iron-ore",
+      "radius": 512,
+      "as": "block_iron"
+    },
+    {
+      "do": "find_resource",
+      "resource": "copper-ore",
+      "radius": 512,
+      "as": "block_copper"
+    },
+    {
+      "do": "find_site",
+      "what": "factory",
+      "near": "block_iron_centre",
+      "radius": 80,
+      "clearance": 50,
+      "as": "block_site"
+    },
+    {
+      "do": "stamp",
+      "at": "block_site",
+      "align": "stone-furnace",
+      "radius": 40
+    },
+    {
+      "do": "drill_row",
+      "patch": "block_iron_centre",
+      "resource": "iron-ore",
+      "drill": "electric-mining-drill",
+      "pole": "small-electric-pole",
+      "count": 4,
+      "minimum": 4,
+      "lane_belts": true,
+      "as": "block_iron_drill"
+    },
+    {
+      "do": "drill_row",
+      "patch": "block_copper_centre",
+      "resource": "copper-ore",
+      "drill": "electric-mining-drill",
+      "pole": "small-electric-pole",
+      "count": 2,
+      "minimum": 2,
+      "as": "block_copper_drill"
+    },
+    {
+      "do": "belt_link",
+      "from": "block_iron_drill_lane_out",
+      "to": "transport-belt_1",
+      "limit": 190
+    },
+    {
+      "do": "belt_link",
+      "from": "block_copper_drill_lane_to",
+      "to": "underground-belt_1",
+      "limit": 400
+    },
+    {
+      "do": "belt_link",
+      "from": "block_copper_drill_lane_from",
+      "to": "transport-belt_3",
+      "limit": 400
+    },
+    {
+      "do": "pole_line",
+      "from": "power_pole",
+      "to": "small-electric-pole_1",
+      "pole": "small-electric-pole",
+      "spacing": 5
+    },
+    {
+      "do": "say",
+      "message": "The drill rows, ore buses, furnaces, plate belts, assemblers, and lab chain are marked. Building them now."
+    },
+    {
+      "do": "build_ghosts",
+      "search": 640
+    },
+    {
+      "do": "set_recipe",
+      "at": "assembling-machine-1_1",
+      "recipe": "iron-gear-wheel"
+    },
+    {
+      "do": "set_recipe",
+      "at": "assembling-machine-1_2",
+      "recipe": "transport-belt"
+    },
+    {
+      "do": "set_recipe",
+      "at": "assembling-machine-1_3",
+      "recipe": "inserter"
+    },
+    {
+      "do": "set_recipe",
+      "at": "assembling-machine-1_4",
+      "recipe": "logistic-science-pack"
+    },
+    {
+      "do": "set_recipe",
+      "at": "assembling-machine-1_5",
+      "recipe": "copper-cable"
+    },
+    {
+      "do": "set_recipe",
+      "at": "assembling-machine-1_6",
+      "recipe": "electronic-circuit"
+    },
+    {
+      "do": "set_recipe",
+      "at": "assembling-machine-1_7",
+      "recipe": "iron-gear-wheel"
+    },
+    {
+      "do": "set_recipe",
+      "at": "assembling-machine-1_8",
+      "recipe": "automation-science-pack"
+    },
+    {
+      "do": "power_link",
+      "radius": 640
+    },
+    {
+      "do": "fuel_all",
+      "item": "coal",
+      "count": 50,
+      "targets": [
+        {
+          "at": "power_boiler",
+          "name": "boiler"
+        },
+        {
+          "at": "boiler_1",
+          "name": "boiler"
+        },
+        {
+          "at": "stone-furnace_1",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_2",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_3",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_4",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_5",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_6",
+          "name": "stone-furnace"
+        }
+      ]
+    },
+    {
+      "do": "check_power",
+      "from": "steam-engine",
+      "to": "lab",
+      "search": 640
+    },
+    {
+      "do": "check_power",
+      "from": "steam-engine",
+      "to": "electric-mining-drill",
+      "search": 640
+    },
+    {
+      "do": "check_production",
+      "item": "automation-science-pack",
+      "minimum": 1,
+      "ticks": 18000,
+      "refuel_interval": 3600,
+      "refuel": [
+        {
+          "at": "power_boiler",
+          "name": "boiler"
+        },
+        {
+          "at": "boiler_1",
+          "name": "boiler"
+        },
+        {
+          "at": "stone-furnace_1",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_2",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_3",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_4",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_5",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_6",
+          "name": "stone-furnace"
+        }
+      ],
+      "assembler_at": "assembling-machine-1_8",
+      "lab_at": "lab_1"
+    },
+    {
+      "do": "check_production",
+      "item": "logistic-science-pack",
+      "minimum": 1,
+      "ticks": 18000,
+      "refuel_interval": 3600,
+      "refuel": [
+        {
+          "at": "power_boiler",
+          "name": "boiler"
+        },
+        {
+          "at": "boiler_1",
+          "name": "boiler"
+        },
+        {
+          "at": "stone-furnace_1",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_2",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_3",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_4",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_5",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_6",
+          "name": "stone-furnace"
+        }
+      ],
+      "assembler_at": "assembling-machine-1_4",
+      "lab_at": "lab_1"
+    },
+    {
+      "do": "say",
+      "message": "Both packs are reaching the labs. I will keep the boilers and furnaces fueled."
+    },
+    {
+      "do": "label",
+      "name": "science_block_fuel_loop"
+    },
+    {
+      "do": "find_resource",
+      "resource": "coal",
+      "radius": 512,
+      "as": "science_block_fuel_coal",
+      "when": {
+        "carrying": {
+          "item": "coal",
+          "less_than": 200
+        }
+      }
+    },
+    {
+      "do": "mine",
+      "resource": "coal",
+      "patch": "science_block_fuel_coal",
+      "radius": 512,
+      "amount": 400,
+      "when": {
+        "carrying": {
+          "item": "coal",
+          "less_than": 200
+        }
+      }
+    },
+    {
+      "do": "fuel_all",
+      "item": "coal",
+      "count": 50,
+      "minimum": 20,
+      "targets": [
+        {
+          "at": "power_boiler",
+          "name": "boiler"
+        },
+        {
+          "at": "boiler_1",
+          "name": "boiler"
+        },
+        {
+          "at": "stone-furnace_1",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_2",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_3",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_4",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_5",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_6",
+          "name": "stone-furnace"
+        }
+      ]
+    },
+    {
+      "do": "wait",
+      "ticks": 3600
+    },
+    {
+      "do": "jump",
+      "to": "science_block_fuel_loop",
+      "limit": 100000
+    }
+  ]
+}

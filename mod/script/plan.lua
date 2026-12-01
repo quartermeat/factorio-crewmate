@@ -661,8 +661,8 @@ HANDLERS.find_site = function(plan, body, step)
   local accept = Works.blueprint_fits(body, step.blueprint, step.align)
   if step.what == "factory" then
     if not accept then return fail(plan, "factory layout is missing") end
-    local spot = Works.factory_spot(body, near, step.radius, accept)
-    if not spot then return fail(plan, "no clear place for the red science layout near the ore") end
+    local spot = Works.factory_spot(body, near, step.radius, accept, step.clearance)
+    if not spot then return fail(plan, "no clear place for the factory layout near the ore") end
     mark(plan, step.as or "factory", spot)
     record(plan, "found", "factory site")
     advance(plan)
@@ -683,10 +683,15 @@ HANDLERS.drill_row = function(plan, body, step)
   if not patch then return fail(plan, "I have not found that patch yet") end
   local row, err = Works.drill_row(body, {
     patch = patch, resource = step.resource, count = step.count, drill = step.drill,
+    pole = step.pole, lane_belts = step.lane_belts,
   })
   if not row then return fail(plan, err) end
+  if step.minimum and row.drills < step.minimum then
+    return fail(plan, string.format("only %d of %d %s drills fit on this patch", row.drills, step.minimum, step.resource))
+  end
   mark(plan, (step.as or "drills") .. "_lane_from", row.lane.from)
   mark(plan, (step.as or "drills") .. "_lane_to", row.lane.to)
+  if row.lane.out then mark(plan, (step.as or "drills") .. "_lane_out", row.lane.out) end
   mark(plan, step.as or "drills", row.lane.from)
   if row.machines[1] then mark(plan, (step.as or "drills") .. "_machine", row.machines[1]) end
   local lines = crew().upkeep_lines or {}
@@ -726,6 +731,17 @@ HANDLERS.belt_line = function(plan, body, step)
     if step.from == line.mark .. "_lane_from" then line.target = target.position end
   end
   record(plan, "marked out", string.format("%d belt tiles", run.length))
+  advance(plan)
+end
+
+-- Join a drill row to a stamped ore entrance, either a belt or underground
+-- entrance. Both ends are ghosts; the route only marks the missing belts.
+HANDLERS.belt_link = function(plan, body, step)
+  local from, to = marked(plan, step.from), marked(plan, step.to)
+  if not (from and to) then return fail(plan, "I do not know both ends of the belt link") end
+  local run, err = Works.belt_link(body, from, to, step.limit or 190)
+  if not run then return fail(plan, err) end
+  record(plan, "marked out", string.format("%d belt tiles", run.belts))
   advance(plan)
 end
 
@@ -821,7 +837,7 @@ HANDLERS.power_link = function(plan, body, step)
   if #poles == 0 then return fail(plan, "no pole on the powered network to start from") end
   local wanted = 0
   local linked = 0
-  for _, machine in pairs(surface.find_entities_filtered{area = area, force = force, type = step.types or {"lab", "assembling-machine", "inserter", "electric-turret", "radar"}}) do
+  for _, machine in pairs(surface.find_entities_filtered{area = area, force = force, type = step.types or {"lab", "assembling-machine", "inserter", "mining-drill", "electric-turret", "radar"}}) do
     if machine.status == defines.entity_status.no_power then
       local best, best_gap
       for _, source in ipairs(poles) do
@@ -1102,7 +1118,7 @@ HANDLERS.check_production = function(plan, body, step)
   local item = step.item or "automation-science-pack"
   local assembler_at = marked(plan, step.assembler_at)
   local lab_at = marked(plan, step.lab_at)
-  if not (assembler_at and lab_at) then return fail(plan, "red science machines were not marked") end
+  if not (assembler_at and lab_at) then return fail(plan, item .. " machines were not marked") end
   -- Marks can sit half a tile off a built machine's centre (see set_recipe).
   local function nearest(name, spot)
     local best, gap
@@ -1116,12 +1132,12 @@ HANDLERS.check_production = function(plan, body, step)
   local lab = nearest("lab", lab_at)
   if not (assembler and lab) then return fail(plan, item .. " assembler or lab was not built") end
   local produced = assembler.products_finished
-  local consumed = stats.get_output_count(item)
+  local consumed = stats.get_input_count(item)
   if not plan.production_baseline then
     plan.production_baseline = {tick = game.tick, produced = produced, consumed = consumed,
       lab_seen = lab.get_item_count(item) > 0,
       announced = game.tick, refuel_at = game.tick + (step.refuel_interval or 60 * 60 * 8)}
-    announce("watching the red science line produce and feed the lab.", "progress")
+    announce("watching " .. item .. " production and lab consumption.", "progress")
   end
   local baseline = plan.production_baseline
   if lab.get_item_count(item) > 0 then baseline.lab_seen = true end
@@ -1130,10 +1146,10 @@ HANDLERS.check_production = function(plan, body, step)
     local made, used = produced - baseline.produced, consumed - baseline.consumed
     plan.production_baseline = nil
     if made < (step.minimum or 1) or used < 1 or not baseline.lab_seen then
-      return fail(plan, string.format("red science stalled: this assembler made %d packs; labs consumed %d; this lab received packs: %s in %.0f minutes",
-        made, used, tostring(baseline.lab_seen), elapsed / 3600))
+      return fail(plan, string.format("%s stalled: this assembler made %d packs; labs consumed %d; this lab received packs: %s in %.0f minutes",
+        item, made, used, tostring(baseline.lab_seen), elapsed / 3600))
     end
-    record(plan, "verified", string.format("assemblers made %d red packs; labs consumed %d", made, used))
+    record(plan, "verified", string.format("assemblers made %d %s; labs consumed %d", made, item, used))
     advance(plan)
     return
   end
@@ -1143,13 +1159,13 @@ HANDLERS.check_production = function(plan, body, step)
       ["do"] = "fuel_all", item = "coal", count = 50, minimum = 20, targets = step.refuel,
     })
     plan.step_started = game.tick
-    announce("topping up the red science drills while the line runs.", "progress")
+    announce("topping up science block fuel while the line runs.", "progress")
     return
   end
   if game.tick - baseline.announced >= 60 * 60 * 5 then
     baseline.announced = game.tick
-    announce(string.format("red science: %d made, %d consumed in %.0f minutes.",
-      produced - baseline.produced, consumed - baseline.consumed, elapsed / 3600), "progress")
+    announce(string.format("%s: %d made, %d consumed in %.0f minutes.",
+      item, produced - baseline.produced, consumed - baseline.consumed, elapsed / 3600), "progress")
   end
   plan.step_started = game.tick
 end

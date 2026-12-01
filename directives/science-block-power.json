@@ -1,0 +1,95 @@
+{
+  "name": "science-block-power",
+  "title": "Second steam block for the science line",
+  "description": "Crew builds and joins a second boiler with two engines to the existing steam grid.",
+  "blueprint": "0eNqV0s1uwjAMAOBXQT67qA0NK73uMRCaUjAsUv6UpGOoyrsv7bQeRtHYMU782VY8QKd6cl6aCO0A8mhNgHY/QJAXI9QYM0ITtBAiCV2QuUhDkBCkOdEntFU6IJCJMkr6zpwOtzfT6458foCzoIVSBSk6Ri+PhbOKAMHZkHOtGUtlb7fmCDdoWbPmKeEdx/7HVfUf3gYXB3zY16bMDsJJ+lx3uq4X1PpJdW7vOZbPbGelypF7sHnAVWzB286ePZ/Du/VUuF67JfanT/YbbsYFuObz+Pv7Cjky5Icck5H02Om8XwhKdJR3Cl6tUKtoV85epyE+yIcJ41u24zXjZcleyqpJ6QtuZtnD",
+  "align": "offshore-pump",
+  "requires_recipes": [
+    "offshore-pump",
+    "boiler",
+    "steam-engine",
+    "small-electric-pole"
+  ],
+  "steps": [
+    {
+      "do": "say",
+      "message": "Adding two steam engines for the drills and science assemblers."
+    },
+    {
+      "do": "make",
+      "item": "offshore-pump",
+      "count": 1,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "boiler",
+      "count": 1,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "steam-engine",
+      "count": 2,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "small-electric-pole",
+      "count": 50,
+      "radius": 512
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "coal",
+        "amount": 150,
+        "reach": 512
+      }
+    },
+    {
+      "do": "find_site",
+      "what": "shore",
+      "near": "power_boiler",
+      "radius": 128,
+      "as": "block_power_site"
+    },
+    {
+      "do": "stamp",
+      "at": "block_power_site",
+      "align": "offshore-pump",
+      "radius": 24
+    },
+    {
+      "do": "build_ghosts",
+      "search": 64
+    },
+    {
+      "do": "pole_line",
+      "from": "power_pole",
+      "to": "small-electric-pole_1",
+      "pole": "small-electric-pole",
+      "spacing": 5
+    },
+    {
+      "do": "build_ghosts",
+      "search": 160
+    },
+    {
+      "do": "fuel_all",
+      "item": "coal",
+      "count": 50,
+      "targets": [
+        {
+          "at": "boiler_1",
+          "name": "boiler"
+        }
+      ]
+    },
+    {
+      "do": "check_steam",
+      "ticks": 1800
+    }
+  ]
+}

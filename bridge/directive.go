@@ -90,7 +90,7 @@ func (d *Directive) validate() error {
 		switch verb {
 		case "say", "goto", "stamp", "build_ghosts", "insert", "take", "place", "connect", "wait",
 			"fuel_all", "set_recipe", "find_power", "check_steam", "check_production",
-			"find_resource", "find_site", "drill_row", "belt_line", "pole_line", "check_power", "mine",
+			"find_resource", "find_site", "drill_row", "belt_line", "belt_link", "pole_line", "check_power", "mine",
 			"label", "jump", "include", "make", "craft", "survey", "explore",
 			"shared_chest_place", "stash", "fetch", "power_link", "salvage",
 			"upkeep_scan", "upkeep_fuel", "upkeep_collect", "upkeep_repair", "upkeep_finish":
@@ -181,7 +181,17 @@ func (d *Directive) expand(all map[string]*Directive, depth int) ([]map[string]a
 	for _, step := range d.Steps {
 		verb, _ := step["do"].(string)
 		if verb != "include" {
-			expanded = append(expanded, step)
+			copied := map[string]any{}
+			for key, value := range step {
+				copied[key] = value
+			}
+			if (verb == "stamp" || verb == "find_site") && copied["blueprint"] == nil && d.Blueprint != "" {
+				copied["blueprint"] = d.Blueprint
+			}
+			if (verb == "stamp" || verb == "find_site") && copied["align"] == nil && d.Align != "" {
+				copied["align"] = d.Align
+			}
+			expanded = append(expanded, copied)
 			continue
 		}
 		name, _ := step["directive"].(string)
@@ -263,16 +273,24 @@ func (d *Directive) CompileWith(anchor Spot, overrides map[string]any, all map[s
 			step["direction"] = directionName(anchor.Direction)
 		}
 		if verb, _ := step["do"].(string); verb == "stamp" {
-			step["blueprint"] = d.Blueprint
-			if d.Align != "" && step["entity"] == nil {
-				step["entity"] = d.Align
+			if step["blueprint"] == nil {
+				step["blueprint"] = d.Blueprint
+			}
+			if step["entity"] == nil {
+				if align, ok := step["align"].(string); ok && align != "" {
+					step["entity"] = align
+				} else if d.Align != "" {
+					step["entity"] = d.Align
+				}
 			}
 		} else if verb == "find_site" && d.Blueprint != "" {
 			// A site is only a site if the whole blueprint fits around the anchor.
 			// find_site used to judge the pump alone and pick shores where a pole
 			// beside it landed in the water; the stamp step then failed on a spot
 			// find_site had just approved.
-			step["blueprint"] = d.Blueprint
+			if step["blueprint"] == nil {
+				step["blueprint"] = d.Blueprint
+			}
 			if d.Align != "" && step["align"] == nil {
 				step["align"] = d.Align
 			}

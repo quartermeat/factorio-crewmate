@@ -336,6 +336,7 @@ function Hands.plan_stamp(body, argument)
       name = entity.name,
       position = {x = wanted.x + offset.x, y = wanted.y + offset.y},
       direction = ((entity.direction or defines.direction.north) + rotation) % 16,
+      belt_to_ground_type = entity.type,
     }
   end
 
@@ -360,11 +361,22 @@ function Hands.stamp_aligned(body, argument)
 
   local ghosts = {}
   for _, entry in ipairs(planned) do
-    local ghost = surface.create_entity
-    {
+    local output = entry.name == "underground-belt" and entry.belt_to_ground_type == "output"
+    local request = {
       name = "entity-ghost", inner_name = entry.name, position = entry.position,
-      direction = entry.direction, force = body.force,
+      direction = output and (entry.direction + 8) % 16 or entry.direction, force = body.force,
     }
+    local ghost = surface.create_entity(request)
+    if ghost and output then
+      -- A raw underground ghost starts as an input. Reflecting an input that
+      -- faces backward yields the blueprint's output with the right heading.
+      local horizontal = entry.direction == defines.direction.east or entry.direction == defines.direction.west
+      if not ghost.flip{horizontal = horizontal} or ghost.belt_to_ground_type ~= "output"
+        or ghost.direction ~= entry.direction then
+        ghost.destroy()
+        ghost = nil
+      end
+    end
     if not ghost then
       for _, placed in pairs(ghosts) do
         if placed.valid then placed.destroy() end

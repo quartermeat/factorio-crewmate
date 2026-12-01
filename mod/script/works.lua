@@ -328,9 +328,9 @@ end
 
 -- Find dry, clear room for a compact blueprint near the ore it will use. The
 -- same blueprint fit check used by stamp is passed in by the caller.
-function Works.factory_spot(body, centre, radius, accept)
+function Works.factory_spot(body, centre, radius, accept, clearance)
   radius = math.min(radius or 40, 80)
-  for ring = 6, radius do
+  for ring = clearance or 6, radius do
     for dx = -ring, ring do
       for _, dy in ipairs({-ring, ring}) do
         local spot = {x = math.floor(centre.x) + dx, y = math.floor(centre.y) + dy}
@@ -388,6 +388,17 @@ function Works.drill_row(body, argument)
           break -- the row has to be unbroken for one belt to serve it
         end
       end
+      if argument.lane_belts and #row > 0 then
+        local outlet = {x = row[#row].x + 1, y = row[#row].y - 2}
+        if not surface.can_place_entity{
+          name = "transport-belt", position = outlet, force = force,
+          build_check_type = defines.build_check_type.manual,
+        } or surface.count_entities_filtered{
+          name = "entity-ghost", area = footprint("transport-belt", outlet), force = force,
+        } > 0 then
+          row = {}
+        end
+      end
       if #row > (best and #best or 0) then best = row end
     end
   end
@@ -397,9 +408,31 @@ function Works.drill_row(body, argument)
   end
 
   local ghosts = {}
+  local drill_count = 0
   for _, centre in ipairs(best) do
     local placed = ghost(surface, force, drill, centre, defines.direction.north)
-    if placed then ghosts[#ghosts + 1] = placed end
+    if placed then
+      ghosts[#ghosts + 1] = placed
+      drill_count = drill_count + 1
+    end
+  end
+  if drill_count ~= #best then
+    for _, placed in ipairs(ghosts) do if placed.valid then placed.destroy() end end
+    return nil, "the drill row became blocked while marking it"
+  end
+
+  -- A multi-drill electric row needs a belt under every output, including the
+  -- spaces between drills. The older belt_line callers mark their own lane.
+  if argument.lane_belts then
+    local first, last = best[1], best[#best]
+    for x = first.x, last.x do
+      local tile = ghost(surface, force, "transport-belt", {x = x, y = first.y - 2}, defines.direction.east)
+      if not tile then
+        for _, placed in ipairs(ghosts) do if placed.valid then placed.destroy() end end
+        return nil, "the drill row's output belt is blocked"
+      end
+      ghosts[#ghosts + 1] = tile
+    end
   end
 
   -- Poles under the row, on the side away from the belt, so every drill is inside
@@ -417,14 +450,108 @@ function Works.drill_row(body, argument)
   local first, last = best[1], best[#best]
   return
   {
-    drills = #ghosts,
+    drills = drill_count,
     machines = best,
     poles = poles,
     lane = {
       from = {x = burner and first.x - 0.5 or first.x, y = first.y - (burner and 1.5 or 2)},
       to = {x = burner and last.x - 0.5 or last.x, y = last.y - (burner and 1.5 or 2)},
+      out = argument.lane_belts and {x = last.x + 1, y = last.y - 2} or nil,
     },
   }
+end
+
+-- Route from a drill row into a pre-stamped belt or underground entrance. Both
+-- ends are ghosts; the destination remains part of the blueprint. A side feed
+-- keeps the entrance's direction and lets downstream inserters use its lane.
+function Works.belt_link(body, from, target, limit)
+  local surface, force = body.surface, body.force
+  local destination
+  for _, candidate in ipairs(surface.find_entities_filtered{
+    name = "entity-ghost", position = target, radius = 0.2, force = force,
+  }) do
+    if candidate.ghost_name == "transport-belt" or candidate.ghost_name == "underground-belt" then
+      destination = candidate
+      break
+    end
+  end
+  if not destination then
+    destination = surface.find_entities_filtered{
+      name = {"transport-belt", "underground-belt"}, position = target, radius = 0.2, force = force,
+    }[1]
+  end
+  if not destination then return nil, "the ore bus has no belt at its marked entrance" end
+  local function key(point) return string.format("%.1f,%.1f", point.x, point.y) end
+  local function free(point)
+    return surface.can_place_entity{
+      name = "transport-belt", position = point, force = force,
+      build_check_type = defines.build_check_type.manual,
+    } and surface.count_entities_filtered{
+      name = "entity-ghost", area = footprint("transport-belt", point), force = force,
+    } == 0
+  end
+  if not free(from) then
+    return nil, string.format("the drill row's outlet at %.1f,%.1f is blocked", from.x, from.y)
+  end
+  local function remaining(point)
+    return math.abs(point.x - target.x) + math.abs(point.y - target.y)
+  end
+  local initial = {x = from.x, y = from.y, steps = 0}
+  local buckets = {[remaining(initial)] = {initial}}
+  local best_steps, previous = {[key(from)] = 0}, {}
+  local moves = {{x = 1, y = 0}, {x = -1, y = 0}, {x = 0, y = 1}, {x = 0, y = -1}}
+  local terminal, score, expanded = nil, remaining(initial), 0
+  while score <= limit and expanded < 200000 do
+    local bucket = buckets[score]
+    local at = bucket and table.remove(bucket)
+    if at then
+      if at.steps == best_steps[key(at)] then
+        expanded = expanded + 1
+        local gap = remaining(at)
+        local downstream = (destination.direction == defines.direction.east and at.x == target.x + 1 and at.y == target.y)
+          or (destination.direction == defines.direction.west and at.x == target.x - 1 and at.y == target.y)
+          or (destination.direction == defines.direction.north and at.y == target.y - 1 and at.x == target.x)
+          or (destination.direction == defines.direction.south and at.y == target.y + 1 and at.x == target.x)
+        if gap == 1 and not downstream then terminal = at break end
+        if at.steps < limit then
+          for _, move in ipairs(moves) do
+            local next = {x = at.x + move.x, y = at.y + move.y, steps = at.steps + 1}
+            local id = key(next)
+            local estimate = next.steps + remaining(next)
+            if estimate <= limit and (not best_steps[id] or next.steps < best_steps[id]) and free(next) then
+              best_steps[id], previous[id] = next.steps, at
+              buckets[estimate] = buckets[estimate] or {}
+              buckets[estimate][#buckets[estimate] + 1] = next
+            end
+          end
+        end
+      end
+    else
+      score = score + 1
+    end
+  end
+  if not terminal then
+    return nil, string.format("no clear belt route from %.1f,%.1f to %.1f,%.1f within %d tiles (searched %d, score %d)",
+      from.x, from.y, target.x, target.y, limit, expanded, score)
+  end
+  local path = {terminal}
+  while previous[key(path[1])] do table.insert(path, 1, previous[key(path[1])]) end
+  local placed = {}
+  for index, point in ipairs(path) do
+    local next = path[index + 1] or target
+    local direction
+    if next.x > point.x then direction = defines.direction.east
+    elseif next.x < point.x then direction = defines.direction.west
+    elseif next.y > point.y then direction = defines.direction.south
+    else direction = defines.direction.north end
+    local tile = ghost(surface, force, "transport-belt", point, direction)
+    if not tile then
+      for _, entry in ipairs(placed) do if entry.valid then entry.destroy() end end
+      return nil, "the ore belt route became blocked while marking it"
+    end
+    placed[#placed + 1] = tile
+  end
+  return {belts = #placed}
 end
 
 -- A belt from the drills' lane to a receiving machine, ending at an inserter.
