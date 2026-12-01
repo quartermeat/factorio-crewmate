@@ -13,6 +13,7 @@ local COLOR = {r = 0.85, g = 0.55, b = 0.30}
 local ARRIVAL = 1.5      -- tiles; close enough to call it arrived
 local FOLLOW_GAP = 4     -- tiles; how far behind a player it trails
 local STUCK_TICKS = 90   -- no progress for this long means try another way
+local PATH_REQUEST_TIMEOUT = 60 * 5
 local SIDESTEPS_BEFORE_SAYING = 4  -- shuffles to try quietly before asking for help
 local REAL_PROGRESS = 0.5          -- tiles closer to the goal that count as getting somewhere
 
@@ -81,6 +82,10 @@ function Body.spawn(surface, position, force)
   state.stuck_since = nil
   state.closest_gap = nil
   state.sidesteps = nil
+  state.path = nil
+  state.path_step = nil
+  state.path_request = nil
+  state.path_asked = nil
   state.last_position = body.position
   label(body)
   return body
@@ -117,9 +122,14 @@ function Body.walk_to(position)
   -- from where the body actually is, which is the one thing that can produce a
   -- different answer.
   local repath = (state.sidesteps or 0) >= SIDESTEPS_BEFORE_SAYING
+  if state.path_request and game.tick - (state.path_asked or game.tick) > PATH_REQUEST_TIMEOUT then
+    state.path_request = nil -- discard a reply that is no longer useful
+  end
   if repath then
     state.path = nil
     state.path_step = nil
+    state.path_request = nil
+    state.path_asked = nil
     state.sidesteps = 0
   end
   if same_goal and not repath and (state.path or state.path_request) then
@@ -135,8 +145,8 @@ function Body.walk_to(position)
   state.follow = nil
   if not same_goal then
     state.stuck_since = nil
-  state.closest_gap = nil
-  state.sidesteps = nil
+    state.closest_gap = nil
+    state.sidesteps = nil
     state.path = nil
     state.path_step = nil
   end
@@ -187,6 +197,9 @@ function Body.follow(player)
   state.stuck_since = nil
   state.closest_gap = nil
   state.sidesteps = nil
+  state.path = nil
+  state.path_step = nil
+  state.path_request = nil
 end
 
 -- Whether it already has somewhere to be. Used to tell "idle" apart from
@@ -200,6 +213,9 @@ function Body.halt()
   local state = crew()
   state.goal = nil
   state.follow = nil
+  state.path = nil
+  state.path_step = nil
+  state.path_request = nil
   local body = Body.get()
   if body then body.walking_state = {walking = false} end
 end
@@ -217,13 +233,14 @@ local DIRECTIONS =
   {dx = -1, dy =  0, direction = defines.direction.west},
   {dx = -1, dy = -1, direction = defines.direction.northwest},
 }
+local SIDESTEP_TURNS = {0, 2, -2, 4, -4}
 
 local function heading(from, to)
   local dx, dy = to.x - from.x, to.y - from.y
   local best, best_dot = DIRECTIONS[1], -math.huge
   local length = math.sqrt(dx * dx + dy * dy)
   if length == 0 then return best.direction end
-  for _, candidate in pairs(DIRECTIONS) do
+  for _, candidate in ipairs(DIRECTIONS) do
     local dot = (dx / length) * candidate.dx + (dy / length) * candidate.dy
     if dot > best_dot then best, best_dot = candidate, dot end
   end
@@ -292,15 +309,6 @@ end
 
 local function step(state, body)
   local target, gap, surface = target_of(state)
-  if target and state.goal and target == state.goal then
-    -- Walking to a fixed goal: follow the path if one came back, and only fall
-    -- back to pointing the body at the goal if the pathfinder had nothing.
-    local next_position = waypoint(state, body)
-    if next_position then
-      body.walking_state = {walking = true, direction = heading(body.position, next_position)}
-      return
-    end
-  end
   if not target then
     body.walking_state = {walking = false}
     return
@@ -317,10 +325,14 @@ local function step(state, body)
     state.stuck_since = nil
     state.closest_gap = nil
     state.sidesteps = nil
+    state.path_request = nil
     return
   end
 
-  local direction = heading(body.position, target)
+  -- A waypoint changes the steering target, not the movement checks. Returning
+  -- here used to bypass the pinned timer whenever a path was available.
+  local next_position = state.goal and waypoint(state, body) or nil
+  local direction = heading(body.position, next_position or target)
 
   -- Progress is getting closer to where it is going, not merely moving. A body
   -- pinned against a tree shuffles constantly and arrives never, so measuring
@@ -340,7 +352,6 @@ local function step(state, body)
   -- against the same tree while somebody watches and wonders whether the mod
   -- has hung. After a few failures, say what is in the way so it can be cleared.
   if state.stuck_since and game.tick - state.stuck_since > STUCK_TICKS then
-    direction = (direction + 2) % 16
     state.stuck_since = game.tick
     state.sidesteps = (state.sidesteps or 0) + 1
     if state.sidesteps == SIDESTEPS_BEFORE_SAYING then
@@ -355,6 +366,9 @@ local function step(state, body)
       end
     end
   end
+  -- Hold each sidestep long enough to walk around a blocker. A single tick's
+  -- turn is immediately undone by the next tick's normal heading.
+  direction = (direction + SIDESTEP_TURNS[math.min((state.sidesteps or 0) + 1, #SIDESTEP_TURNS)]) % 16
   body.walking_state = {walking = true, direction = direction}
 
   if state.last_position and distance(body.position, state.last_position) < 0.05 then

@@ -16,6 +16,8 @@ local Plan = {}
 local STEP_TIMEOUT = 60 * 60       -- a minute of no progress before a step gives up
 local BUILD_TIMEOUT = 60 * 60 * 4  -- building a whole site is allowed to take longer
 local TICK_RATE = 15
+local MINE_STUCK_TICKS = 60 * 15
+local MINE_UNREACHABLE_LIMIT = 3
 
 local function crew()
   storage.crew = storage.crew or {}
@@ -799,6 +801,7 @@ HANDLERS.mine = function(plan, body, step)
     record(plan, "mined", string.format("%d %s", carried - plan.mine_base, item))
     announce(string.format("got %d %s -- %d in hand.", carried - plan.mine_base, item, carried), "milestone")
     plan.mine_base, plan.mine_next, plan.mine_started, plan.mine_announced = nil, nil, nil, nil
+    plan.mine_skip, plan.mine_skipped, plan.mine_towards, plan.mine_gap, plan.mine_since = nil, nil, nil, nil, nil
     advance(plan)
     return
   end
@@ -812,6 +815,10 @@ HANDLERS.mine = function(plan, body, step)
     Body.sign(nil)
     Hands.stop_mining(body)
     Body.halt()
+    if (plan.mine_skipped or 0) > 0 then
+      return fail(plan, string.format("could not reach %s: %d nearby tiles were unreachable",
+        resource, plan.mine_skipped))
+    end
     if carried == 0 then
       return fail(plan, "there is no " .. resource .. " around here I can get to")
     end
@@ -832,16 +839,21 @@ HANDLERS.mine = function(plan, body, step)
       local dx, dy = position.x - body.position.x, position.y - body.position.y
       local gap = math.sqrt(dx * dx + dy * dy)
       local key = string.format("%.1f,%.1f", position.x, position.y)
-      if not plan.mine_gap or gap < plan.mine_gap - 1 then
+      if plan.mine_towards ~= key or not plan.mine_gap or gap < plan.mine_gap - 1 then
         plan.mine_gap, plan.mine_towards, plan.mine_since = gap, key, game.tick
         plan.step_started = game.tick
-      elseif plan.mine_towards == key and game.tick - (plan.mine_since or game.tick) > 60 * 15 then
+      elseif game.tick - (plan.mine_since or game.tick) > MINE_STUCK_TICKS then
         -- Fifteen seconds of no ground gained: that one is behind water or a
         -- cliff. Give up on it specifically and try the next nearest.
         plan.mine_skip[key] = true
+        plan.mine_skipped = (plan.mine_skipped or 0) + 1
         plan.mine_gap, plan.mine_towards, plan.mine_since = nil, nil, nil
-        plan.step_started = game.tick
         record(plan, "skipped", "could not get to " .. key)
+        if plan.mine_skipped >= MINE_UNREACHABLE_LIMIT then
+          return fail(plan, string.format("could not reach %s after trying %d nearby tiles",
+            resource, plan.mine_skipped))
+        end
+        plan.step_started = game.tick
         return
       end
       Body.sign(string.format("walking to the %s  %.0f tiles", item, gap))
@@ -879,6 +891,7 @@ HANDLERS.mine = function(plan, body, step)
     Hands.stop_mining(body)
     return fail(plan, why)
   end
+  plan.mine_skipped = 0
   plan.step_started = game.tick
 end
 
