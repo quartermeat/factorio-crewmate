@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const version = "0.20.4"
+const version = "0.20.5"
 
 var (
 	address       = flag.String("rcon", "127.0.0.1:27015", "address of the game's RCON port")
@@ -241,7 +241,7 @@ func directive(action, name, overrides string) error {
 		if err != nil {
 			return err
 		}
-		payload, err := chosen.Compile(spot, parameters)
+		payload, err := chosen.CompileWith(spot, parameters, known)
 		if err != nil {
 			return err
 		}
