@@ -596,6 +596,56 @@ HANDLERS.belt_line = function(plan, body, step)
   advance(plan)
 end
 
+-- Connect machines that have no power to the powered network: one small-pole
+-- line per machine from the nearest powered pole, then craft the poles (which
+-- gathers the wood) and build them. Splices make + build_ghosts after itself.
+HANDLERS.power_link = function(plan, body, step)
+  local surface, force = body.surface, body.force
+  local radius = tonumber(step.radius) or 96
+  local pole = step.pole or "small-electric-pole"
+  local area = {{body.position.x - radius, body.position.y - radius}, {body.position.x + radius, body.position.y + radius}}
+  local powered = {}
+  for _, source in pairs(surface.find_entities_filtered{area = area, force = force, type = {"generator", "solar-panel", "electric-energy-interface"}}) do
+    if source.electric_network_id then powered[source.electric_network_id] = true end
+  end
+  if next(powered) == nil then return fail(plan, "there is no power source nearby to connect to") end
+  local poles = {}
+  for _, candidate in pairs(surface.find_entities_filtered{area = area, force = force, type = "electric-pole"}) do
+    if candidate.electric_network_id and powered[candidate.electric_network_id] then poles[#poles + 1] = candidate end
+  end
+  if #poles == 0 then return fail(plan, "no pole on the powered network to start from") end
+  local wanted = 0
+  local linked = 0
+  for _, machine in pairs(surface.find_entities_filtered{area = area, force = force, type = step.types or {"lab", "assembling-machine", "inserter", "electric-turret", "radar"}}) do
+    if machine.status == defines.entity_status.no_power then
+      local best, best_gap
+      for _, source in ipairs(poles) do
+        local gap = (source.position.x - machine.position.x) ^ 2 + (source.position.y - machine.position.y) ^ 2
+        if not best or gap < best_gap then best, best_gap = source, gap end
+      end
+      local run = Works.pole_line(body, {from = best.position, to = machine.position, pole = pole, spacing = tonumber(step.spacing) or 6, reach = 7})
+      wanted = wanted + run.poles
+      linked = linked + 1
+    end
+  end
+  if linked == 0 then
+    record(plan, "skipped", "every machine nearby already has power")
+    advance(plan)
+    return
+  end
+  local have = body.get_item_count(pole)
+  local extra = {}
+  if wanted > 0 then
+    extra[#extra + 1] = {["do"] = "make", item = pole, count = wanted, radius = step.reach or 512}
+  end
+  extra[#extra + 1] = {["do"] = "build_ghosts"}
+  for offset, add in ipairs(extra) do
+    table.insert(plan.steps, plan.index + offset, add)
+  end
+  record(plan, "marked out", string.format("%d %s for %d unpowered machines (carrying %d)", wanted, pole, linked, have))
+  advance(plan)
+end
+
 HANDLERS.pole_line = function(plan, body, step)
   local from = marked(plan, step.from)
   local to = marked(plan, step.to)

@@ -86,10 +86,12 @@ func TestIntegrationSalvage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var inventory struct{ Carrying []struct {
-		Name  string
-		Count int
-	} }
+	var inventory struct {
+		Carrying []struct {
+			Name  string
+			Count int
+		}
+	}
 	if err := json.Unmarshal(carried, &inventory); err != nil {
 		t.Fatal(err)
 	}

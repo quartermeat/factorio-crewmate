@@ -1,0 +1,14 @@
+{
+  "name": "power-link",
+  "title": "Connect unpowered machines to power",
+  "description": "Run small-pole lines from the powered network to every nearby lab, assembler and electric inserter that has no power, crafting the poles (and gathering wood) as needed.",
+  "parameters": {
+    "radius": {"default": 96, "description": "how far around Crew to look for unpowered machines"},
+    "reach": {"default": 512, "description": "how far to look for wood and ore when crafting poles"}
+  },
+  "steps": [
+    {"do": "say", "message": "Connecting machines that have no power."},
+    {"do": "power_link", "radius": "$radius", "reach": "$reach"},
+    {"do": "say", "message": "Power lines are up."}
+  ]
+}
