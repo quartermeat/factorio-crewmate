@@ -1,0 +1,9 @@
+{
+  "name": "stash",
+  "title": "Put Crew's supplies into the shared chest",
+  "description": "Craft and place a shared chest if needed, then walk to it and deposit everything except one fuel stack. Use the fetch verb in another directive to take back a named item.",
+  "steps": [
+    {"do": "shared_chest_place"},
+    {"do": "stash"}
+  ]
+}

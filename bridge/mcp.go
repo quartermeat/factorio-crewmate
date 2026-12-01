@@ -181,6 +181,33 @@ func tools() []Tool {
 			Call:        "carrying",
 		},
 		{
+			Name: "shared_chest_place",
+			Description: "Have Crew make and physically place one shared chest near its base or the supplied position. " +
+				"Returns immediately; check plan_status for progress, then shared_chest_status for the designated chest.",
+			InputSchema: object(map[string]any{"near": map[string]any{"type": "object", "description": "optional position with numeric x and y"}}),
+			Call:        "shared_chest_place",
+		},
+		{
+			Name: "crew_stash",
+			Description: "Walk to the shared chest and deposit carried items. By default Crew keeps one fuel stack; " +
+				"pass keep to choose exact item counts. Returns immediately; check plan_status and shared_chest_status.",
+			InputSchema: object(map[string]any{"keep": map[string]any{"type": "array", "description": "items to retain, each with name and count", "items": map[string]any{"type": "object"}}}),
+			Call:        "stash",
+		},
+		{
+			Name: "crew_fetch",
+			Description: "Walk to the shared chest and take up to count of an item into Crew's inventory. " +
+				"Returns immediately; plan_status reports the amount actually taken.",
+			InputSchema: object(map[string]any{"item": text("item prototype name"), "count": number("maximum to take")}, "item", "count"),
+			Call:        "fetch",
+		},
+		{
+			Name:        "shared_chest_status",
+			Description: "Read the designated chest's surface, position, and contents array. Reports a destroyed or missing chest explicitly.",
+			InputSchema: object(map[string]any{}),
+			Call:        "shared_chest_status",
+		},
+		{
 			Name:        "crew_screenshot",
 			Description: "Render a screenshot from the body's position and return its file path. Requires a graphical client to be joined: a headless server cannot draw.",
 			InputSchema: object(map[string]any{

@@ -10,6 +10,7 @@ local Personality = require("script.personality")
 local Conditions = require("script.conditions")
 local Voice = require("script.voice")
 local Job = require("script.job")
+local Stash = require("script.stash")
 
 local Plan = {}
 
@@ -111,6 +112,41 @@ local function find_thing(plan, body, name, padding)
 end
 
 local HANDLERS = {}
+
+HANDLERS.shared_chest_place = function(plan, body, step)
+  local state, value = Stash.place(body, step)
+  if state == "walking" then return end
+  if state == "make" then
+    table.insert(plan.steps, plan.index, {["do"] = "make", item = value, count = 1})
+    plan.step_started = game.tick
+    announce("making a " .. value .. " for our shared chest.", "goal", "shared-chest")
+    return
+  end
+  if not state then return fail(plan, value) end
+  record(plan, "placed", string.format("shared chest at %.1f,%.1f", value.position.x, value.position.y))
+  announce("shared chest ready.", "milestone")
+  advance(plan)
+end
+
+HANDLERS.stash = function(plan, body, step)
+  local moved, err = Stash.deposit(body, step.keep)
+  if err == "walking" then return end
+  if not moved then return fail(plan, err) end
+  local total = 0
+  for _, entry in ipairs(moved) do total = total + entry.count end
+  record(plan, "stashed", string.format("%d items", total))
+  announce(string.format("stashed %d items in the shared chest.", total), "milestone")
+  advance(plan)
+end
+
+HANDLERS.fetch = function(plan, body, step)
+  local moved, err = Stash.fetch(body, step.item, step.count)
+  if err == "walking" then return end
+  if not moved then return fail(plan, err) end
+  record(plan, "fetched", string.format("%d %s", moved, step.item))
+  announce(string.format("fetched %d %s from the shared chest.", moved, step.item), "milestone")
+  advance(plan)
+end
 
 -- Labels and jumps: enough control flow to loop "mine a bit, check, mine again"
 -- without anything outside the game deciding anything.

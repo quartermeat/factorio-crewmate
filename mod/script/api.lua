@@ -10,6 +10,7 @@ local Craft = require("script.craft")
 local Personality = require("script.personality")
 local Voice = require("script.voice")
 local Job = require("script.job")
+local Stash = require("script.stash")
 local reply = Voice.reply
 
 -- Summoning never needs a personality. A primary (and secondary) may be passed to
@@ -183,6 +184,44 @@ local interface =
     local plan, err = Plan.start(argument)
     if not plan then return fail(err) end
     return ok({name = plan.name, steps = #plan.steps})
+  end),
+
+  shared_chest_place = guarded(function(argument)
+    local near = argument.near
+    if near ~= nil and (type(near) ~= "table" or type(near.x) ~= "number" or type(near.y) ~= "number") then
+      return fail("near needs numeric x and y")
+    end
+    local plan, err = Plan.start({name = "shared chest", steps = {{["do"] = "shared_chest_place", near = near}}})
+    if not plan then return fail(err) end
+    return ok({name = plan.name, state = plan.state})
+  end),
+
+  stash = guarded(function(argument)
+    local _, err = Stash.chest()
+    if err then return fail(err) end
+    local plan, why = Plan.start({name = "stash", steps = {{["do"] = "stash", keep = argument.keep}}})
+    if not plan then return fail(why) end
+    return ok({name = plan.name, state = plan.state})
+  end),
+
+  fetch = guarded(function(argument)
+    local _, err = Stash.chest()
+    if err then return fail(err) end
+    if type(argument.item) ~= "string" or not prototypes.item[argument.item] then
+      return fail("fetch needs a real item name")
+    end
+    if type(argument.count) ~= "number" or argument.count < 1 or argument.count % 1 ~= 0 then
+      return fail("fetch needs a positive integer count")
+    end
+    local plan, why = Plan.start({name = "fetch", steps = {{["do"] = "fetch", item = argument.item, count = argument.count}}})
+    if not plan then return fail(why) end
+    return ok({name = plan.name, state = plan.state})
+  end),
+
+  shared_chest_status = guarded(function()
+    local result, err = Stash.status_json()
+    if not result then return fail(err) end
+    return result
   end),
 
   -- Whether the body marks itself on the map. Good for finding it when it has
