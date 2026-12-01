@@ -434,3 +434,17 @@ func TestBootstrapBlockedHoldsIntegratedGap(t *testing.T) {
 		t.Fatalf("re-delegated integrated gap: %+v", s.state)
 	}
 }
+
+func TestHostOwnedGapIsNotDelegated(t *testing.T) {
+	s, _, m := testSupervisor(t, "bootstrap-complete")
+	if err := os.WriteFile(filepath.Join(s.cfg.State, "host-gaps"), []byte("power\nresearch_queue\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m.decision = decision{Intent: "delegate", Gap: "power", Reason: "power gap"}
+	if err := s.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s.state.Worker != nil || s.workers.(*fakeWorkers).calls != 0 || s.state.Phase != "holding" {
+		t.Fatalf("delegated host-owned gap: %+v", s.state)
+	}
+}

@@ -348,6 +348,11 @@ func (s *supervisor) handleWorker(ctx context.Context) (bool, error) {
 }
 
 func (s *supervisor) delegate(ctx context.Context, d decision) error {
+	// The host EPM lists gaps it is already working on, one per line, so the
+	// standing EPM never starts a duplicate worker for them.
+	if host := readBounded(filepath.Join(s.cfg.State, "host-gaps"), 4096); slices.Contains(strings.Fields(host), d.Gap) {
+		return s.save("holding", "host EPM already owns gap "+d.Gap+"; "+d.Reason)
+	}
 	if s.state.GapAttempts[d.Gap] >= 5 {
 		return s.save("blocked-gap", "five supervised workers used for gap "+d.Gap+"; host review required")
 	}
