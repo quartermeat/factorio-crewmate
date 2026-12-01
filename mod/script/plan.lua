@@ -1097,10 +1097,14 @@ HANDLERS.check_steam = function(plan, body, step)
   local engines = body.surface.find_entities_filtered{
     name = "steam-engine", area = plan.site or site_of(plan, body, 64), force = body.force,
   }
-  local engine = engines[1]
-  if not engine then return fail(plan, "no steam engine was built") end
-  local steam = engine.get_fluid(1)
-  if steam and steam.amount > 1 then
+  if not engines[1] then return fail(plan, "no steam engine was built") end
+  -- The site can hold an older block's engine too; any engine with steam passes.
+  local steam
+  for _, engine in pairs(engines) do
+    local fluid = engine.get_fluid(1)
+    if fluid and fluid.amount > 1 and not (steam and steam.amount >= fluid.amount) then steam = fluid end
+  end
+  if steam then
     record(plan, "checked", string.format("steam reached the engine: %.0f fluid", steam.amount))
     advance(plan)
     return
