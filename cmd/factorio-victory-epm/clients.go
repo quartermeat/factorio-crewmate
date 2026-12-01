@@ -60,22 +60,24 @@ func (b *bridgeClient) Call(ctx context.Context, name string, arg any) (json.Raw
 }
 
 // This command is fixed and read-only. Model text never reaches the console.
-const victoryProbeCommand = `/sc local f=game.forces.player local p={} for _,v in pairs(f.platforms or {}) do if v.valid then p[#p+1]={name=v.name,location=v.space_location and v.space_location.name or "in-transit"} end end local done={} for n,t in pairs(f.technologies) do if t.researched then done[#done+1]=n end end table.sort(done) local pl={} local lb={} local lp={} local as={} local st={} for k,v in pairs(defines.entity_status) do st[v]=k end for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{force=f,type={"lab","boiler","generator","offshore-pump","furnace","assembling-machine","mining-drill","electric-pole","container","inserter","transport-belt","rocket-silo","solar-panel","accumulator","pipe"}}) do pl[e.name]=(pl[e.name] or 0)+1 if e.type=="lab" then local k=st[e.status] or "unknown" lb[k]=(lb[k] or 0)+1 if e.status~=defines.entity_status.no_power then for _,n in pairs{"automation-science-pack","logistic-science-pack","military-science-pack","chemical-science-pack","production-science-pack","utility-science-pack","space-science-pack"} do local c=e.get_item_count(n) if c>0 then lp[n]=(lp[n] or 0)+c end end end elseif e.type=="assembling-machine" then local r=e.get_recipe() if r then as[#as+1]={recipe=r.name,status=st[e.status] or "unknown",products_finished=e.products_finished,output=e.get_output_inventory() and e.get_output_inventory().get_item_count(r.name) or 0} end end end local ci={} if f.current_research then for _,i in pairs(f.current_research.research_unit_ingredients) do ci[#ci+1]=i.name end end local av={} for n,t in pairs(f.technologies) do if not t.researched and t.enabled then local ok=true for _,q in pairs(t.prerequisites) do if not q.researched then ok=false end end if ok then local tr=t.prototype.research_trigger local d={name=n} if tr then d.trigger=tr.type d.item=tr.item and (type(tr.item)=="table" and tr.item.name or tr.item) or nil d.count=tr.count else d.units=t.research_unit_count local ing={} for _,i in pairs(t.research_unit_ingredients) do ing[#ing+1]=i.name end d.ingredients=ing end av[#av+1]=d end end end rcon.print(helpers.table_to_json({tick=game.tick,seed=game.surfaces.nauvis.map_gen_settings.seed,speed=game.speed,finished=game.finished,continuing=game.finished_but_continuing,platforms=p,rockets=f.rockets_launched,space_age=script.active_mods["space-age"]~=nil,queue=#(f.research_queue or {}),current_research=f.current_research and f.current_research.name or "",research_progress=f.research_progress,current_ingredients=ci,researched=done,available=av,placed=pl,labs=lb,lab_packs=lp,assemblers=as}))`
+const victoryProbeCommand = `/sc local f=game.forces.player local p={} for _,v in pairs(f.platforms or {}) do if v.valid then p[#p+1]={name=v.name,location=v.space_location and v.space_location.name or "in-transit"} end end local done={} for n,t in pairs(f.technologies) do if t.researched then done[#done+1]=n end end table.sort(done) local pl={} local lb={} local lp={} local lv={} local as={} local st={} for k,v in pairs(defines.entity_status) do st[v]=k end for _,e in pairs(game.surfaces.nauvis.find_entities_filtered{force=f,type={"lab","boiler","generator","offshore-pump","furnace","assembling-machine","mining-drill","electric-pole","container","inserter","transport-belt","rocket-silo","solar-panel","accumulator","pipe"}}) do pl[e.name]=(pl[e.name] or 0)+1 if e.type=="lab" then local k=st[e.status] or "unknown" lb[k]=(lb[k] or 0)+1 if e.status~=defines.entity_status.no_power then local li={}  for _,n in pairs{"automation-science-pack","logistic-science-pack","military-science-pack","chemical-science-pack","production-science-pack","utility-science-pack","space-science-pack"} do local c=e.get_item_count(n) if c>0 then lp[n]=(lp[n] or 0)+c li[n]=c end end li.powered=true lv[#lv+1]=li end elseif e.type=="assembling-machine" then local r=e.get_recipe() if r then as[#as+1]={recipe=r.name,status=st[e.status] or "unknown",products_finished=e.products_finished,output=e.get_output_inventory() and e.get_output_inventory().get_item_count(r.name) or 0} end end end local ci={} if f.current_research then for _,i in pairs(f.current_research.research_unit_ingredients) do ci[#ci+1]=i.name end end local av={} for n,t in pairs(f.technologies) do if not t.researched and t.enabled then local ok=true for _,q in pairs(t.prerequisites) do if not q.researched then ok=false end end if ok then local tr=t.prototype.research_trigger local d={name=n} if tr then d.trigger=tr.type d.item=tr.item and (type(tr.item)=="table" and tr.item.name or tr.item) or nil d.count=tr.count else d.units=t.research_unit_count local ing={} for _,i in pairs(t.research_unit_ingredients) do ing[#ing+1]=i.name end d.ingredients=ing end av[#av+1]=d end end end rcon.print(helpers.table_to_json({tick=game.tick,seed=game.surfaces.nauvis.map_gen_settings.seed,speed=game.speed,finished=game.finished,continuing=game.finished_but_continuing,platforms=p,rockets=f.rockets_launched,space_age=script.active_mods["space-age"]~=nil,queue=#(f.research_queue or {}),current_research=f.current_research and f.current_research.name or "",research_progress=f.research_progress,current_ingredients=ci,researched=done,available=av,placed=pl,labs=lb,lab_packs=lp,lab_inventories=lv,assemblers=as}))`
 
 type victoryProbe struct {
-	Tick               int                    `json:"tick"`
-	Seed               uint32                 `json:"seed"`
-	Speed              float64                `json:"speed"`
-	Finished           bool                   `json:"finished"`
-	Continuing         bool                   `json:"continuing"`
-	SpaceAge           bool                   `json:"space_age"`
-	Rockets            int                    `json:"rockets"`
-	Queue              int                    `json:"queue"`
-	CurrentResearch    string                 `json:"current_research"`
-	ResearchProgress   float64                `json:"research_progress"`
-	CurrentIngredients luaList[string]        `json:"current_ingredients"`
-	Researched         luaList[string]        `json:"researched"`
-	Available          luaList[availableTech] `json:"available"`
+	Tick            int     `json:"tick"`
+	Seed            uint32  `json:"seed"`
+	Speed           float64 `json:"speed"`
+	Finished        bool    `json:"finished"`
+	Continuing      bool    `json:"continuing"`
+	SpaceAge        bool    `json:"space_age"`
+	Rockets         int     `json:"rockets"`
+	Queue           int     `json:"queue"`
+	CurrentResearch string  `json:"current_research"`
+	// LabInventories holds each powered lab's science packs (plus "powered").
+	LabInventories     luaList[map[string]any] `json:"lab_inventories"`
+	ResearchProgress   float64                 `json:"research_progress"`
+	CurrentIngredients luaList[string]         `json:"current_ingredients"`
+	Researched         luaList[string]         `json:"researched"`
+	Available          luaList[availableTech]  `json:"available"`
 	// Placed counts player-force buildings on Nauvis by name; Labs counts labs
 	// by entity status (working, no_power, missing_science_packs, ...).
 	Placed map[string]int `json:"placed"`

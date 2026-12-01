@@ -518,6 +518,34 @@ func (s *supervisor) expandOrHold(ctx context.Context, o observation, reason str
 	return s.execute(ctx, o, d)
 }
 
+// pairedPacks counts a pack only in labs that also hold every other pack the
+// current research needs: red packs in a red-only lab never get consumed while
+// green sits in another lab (live: automation-2 stuck at 55%, v0.28.0).
+// Without per-lab data it falls back to the lab total.
+func pairedPacks(p victoryProbe, pack string) int {
+	if len(p.LabInventories) == 0 {
+		return p.LabPacks[pack]
+	}
+	total := 0
+	for _, lab := range p.LabInventories {
+		complete := true
+		for _, other := range p.CurrentIngredients {
+			if other == pack {
+				continue
+			}
+			if n, _ := lab[other].(float64); n <= 0 {
+				complete = false
+				break
+			}
+		}
+		if complete {
+			n, _ := lab[pack].(float64)
+			total += int(n)
+		}
+	}
+	return total
+}
+
 // scienceReflex lets a built line feed research before ordering hand crafting.
 func scienceReflex(o observation) (decision, bool) {
 	if o.Probe.CurrentResearch == "" || o.Probe.Labs["missing_science_packs"] == 0 {
@@ -526,7 +554,7 @@ func scienceReflex(o observation) (decision, bool) {
 	for _, pack := range o.Probe.CurrentIngredients {
 		// Labs already holding this pack are waiting on another one; servicing
 		// or crafting more of it is wasted work (live: 60 red held, green missing).
-		if o.Probe.LabPacks[pack] >= 10 {
+		if pairedPacks(o.Probe, pack) >= 10 {
 			continue
 		}
 		have := o.Game.count(pack)

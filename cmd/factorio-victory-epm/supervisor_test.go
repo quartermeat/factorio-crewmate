@@ -860,3 +860,29 @@ func TestScienceReflexSkipsPacksLabsAlreadyHold(t *testing.T) {
 		t.Fatalf("reflex should work on the missing green pack, got %+v %v", d, ok)
 	}
 }
+
+func TestPairedPacksIgnoresLabsMissingTheOtherPack(t *testing.T) {
+	p := victoryProbe{
+		CurrentIngredients: luaList[string]{"automation-science-pack", "logistic-science-pack"},
+		LabPacks:           map[string]int{"automation-science-pack": 85, "logistic-science-pack": 19},
+		LabInventories: luaList[map[string]any]{
+			{"automation-science-pack": 83.0, "powered": true},
+			{"logistic-science-pack": 10.0, "powered": true},
+			{"automation-science-pack": 4.0, "logistic-science-pack": 12.0, "powered": true},
+		},
+	}
+	if got := pairedPacks(p, "automation-science-pack"); got != 4 {
+		t.Fatalf("red paired = %d, want 4", got)
+	}
+	if got := pairedPacks(p, "logistic-science-pack"); got != 12 {
+		t.Fatalf("green paired = %d, want 12", got)
+	}
+	o := observation{Probe: p}
+	o.Probe.CurrentResearch = "automation-2"
+	o.Probe.Labs = map[string]int{"missing_science_packs": 2}
+	o.Recipes.Names = []string{"automation-science-pack", "logistic-science-pack"}
+	d, ok := scienceReflex(o)
+	if !ok || d.Intent != "build" || d.Item != "automation-science-pack" {
+		t.Fatalf("reflex should craft red for the green labs, got %+v", d)
+	}
+}
