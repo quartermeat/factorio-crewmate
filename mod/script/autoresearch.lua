@@ -6,7 +6,12 @@ local Job = require("script.job")
 local Voice = require("script.voice")
 local AutoResearch = {}
 
-local DEFAULT_GOALS = {"stellar-discovery-solar-system-edge", "rocket-silo"}
+-- Stages, in order: the economy first (belts, drills, green science, steel,
+-- power distribution), then the rocket and the Space Age victory chain.
+-- Each stage is finished before the next unless it cannot progress yet.
+local DEFAULT_GOALS = {"logistics", "electric-mining-drill", "logistic-science-pack", "steel-processing",
+  "electric-energy-distribution-1", "automation-2", "advanced-material-processing", "engine",
+  "advanced-circuit", "chemical-science-pack", "rocket-silo", "stellar-discovery-solar-system-edge"}
 local CHECK_TICKS = 120
 
 local function settings()
@@ -51,9 +56,7 @@ local function cost(tech)
   return (tech.research_unit_count or 0) * #tech.research_unit_ingredients * (tech.research_unit_energy or 60)
 end
 
--- The next technology to research, or nil and a reason.
-function AutoResearch.pick(force, goals)
-  local want = needed(force, goals or settings().goals)
+local function cheapest(force, want)
   local best, best_cost
   for name, tech in pairs(force.technologies) do
     if want[name] and not tech.researched and tech.enabled and not tech.prototype.research_trigger
@@ -64,8 +67,21 @@ function AutoResearch.pick(force, goals)
       end
     end
   end
-  if not best then return nil, "nothing on the goal path is lab-researchable with makeable packs" end
   return best
+end
+
+-- The next technology to research, or nil and a reason. Goals are worked in
+-- order: the cheapest researchable step toward the first unfinished goal that
+-- can progress now.
+function AutoResearch.pick(force, goals)
+  for _, goal in ipairs(goals or settings().goals) do
+    local tech = force.technologies[goal]
+    if tech and not tech.researched then
+      local best = cheapest(force, needed(force, {goal}))
+      if best then return best end
+    end
+  end
+  return nil, "nothing on the goal path is lab-researchable with makeable packs"
 end
 
 local function idle(force)

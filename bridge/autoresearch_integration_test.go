@@ -45,6 +45,9 @@ func TestIntegrationResearchAutopilotQueuesWithoutHelp(t *testing.T) {
 		}
 		if cur, ok := st.Current.(string); ok && cur != "" {
 			t.Logf("autopilot started %s: %s", cur, raw)
+			if cur == "stone-wall" || cur == "military" || cur == "gun-turret" {
+				t.Fatalf("autopilot picked defense before the economy: %s", cur)
+			}
 			return
 		}
 		time.Sleep(500 * time.Millisecond)
