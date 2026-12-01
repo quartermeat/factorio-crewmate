@@ -62,6 +62,7 @@ type jobStatus struct {
 type planStatus struct {
 	Name, State, Doing, Error string
 	Step, Steps               int
+	Elapsed                   int `json:"elapsed"`
 }
 type recipeStatus struct{ Names, Locked []string }
 
@@ -441,7 +442,10 @@ func (s *supervisor) checkPending(o observation) error {
 		s.state.Pending = nil
 		return s.save("action-complete", s.state.LastOutcome)
 	}
-	if p.Intent == "build" && p.Accepted && p.SeenRunning && o.Plan.State == "done" && o.Plan.Name == "build" {
+	// A short job can start and finish between two observations; a build plan
+	// that began after the order was prepared is this order's plan.
+	startedAfter := o.Plan.Elapsed > 0 && o.Game.Tick-o.Plan.Elapsed >= p.Tick
+	if p.Intent == "build" && p.Accepted && (p.SeenRunning || startedAfter) && o.Plan.State == "done" && o.Plan.Name == "build" {
 		s.state.LastOutcome = fmt.Sprintf("Crew build directive finished for %s at tick %d; placement count needs game-side audit", p.Item, o.Game.Tick)
 		s.state.FailedAction = ""
 		s.state.Pending = nil

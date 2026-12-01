@@ -456,3 +456,23 @@ func TestDecisionAcceptsFencedJSON(t *testing.T) {
 		t.Fatalf("%v %+v", err, d)
 	}
 }
+
+func TestFastBuildCompletesWithoutSeeingItRun(t *testing.T) {
+	s, _, _ := testSupervisor(t, "bootstrap-complete")
+	s.state.Pending = &pendingAction{Intent: "build", Item: "lab", Target: 1, Tick: 50, Accepted: true}
+	s.state.LastAction = "build:lab:1"
+	o := observation{Game: gameStatus{Tick: 100}, Job: jobStatus{State: "idle"}, Plan: planStatus{Name: "build", State: "done", Elapsed: 40}}
+	if err := s.checkPending(o); err != nil {
+		t.Fatal(err)
+	}
+	if s.state.Pending != nil || s.state.Phase != "action-complete" {
+		t.Fatalf("fast build not credited: %+v", s.state)
+	}
+	s.state.Pending = &pendingAction{Intent: "build", Item: "lab", Target: 1, Tick: 90, Accepted: true, PreparedAt: s.now()}
+	if err := s.checkPending(o); err != nil {
+		t.Fatal(err)
+	}
+	if s.state.Pending == nil {
+		t.Fatal("credited a build plan that began before the order")
+	}
+}
