@@ -107,12 +107,6 @@
         "carrying": {
           "item": "$ore",
           "less_than": "$batch"
-        },
-        "machine": {
-          "entity": "stone-furnace",
-          "item": "$ore",
-          "within": "$reach",
-          "at_most": 3
         }
       }
     },

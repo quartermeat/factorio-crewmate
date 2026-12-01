@@ -73,9 +73,9 @@ func TestFirstPowerCompilesTwoSmeltingLoops(t *testing.T) {
 			when, _ := step["when"].(map[string]any)
 			carrying, _ := when["carrying"].(map[string]any)
 			machine, _ := when["machine"].(map[string]any)
-			// Fuel is fetched whenever pockets run low: a furnace that holds coal
-			// but no ore must not stop the trip that fuels the one holding ore.
-			if carrying["item"] != item || (item != "coal" && (machine["item"] != item || machine["within"] != float64(512))) {
+			// Gather whenever pockets run low: a guard on furnace contents counts
+			// ore jammed in far furnaces and stops every trip (live, v0.26.0).
+			if carrying["item"] != item || machine != nil {
 				t.Fatalf("%s top-up cannot track furnace supply after moving: %v", item, step)
 			}
 		}
