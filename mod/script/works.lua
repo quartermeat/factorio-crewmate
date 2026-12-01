@@ -230,25 +230,52 @@ function Works.pump_spots(body, centre, radius, limit, accept)
   return spots
 end
 
+-- Find dry, clear room for a compact blueprint near the ore it will use. The
+-- same blueprint fit check used by stamp is passed in by the caller.
+function Works.factory_spot(body, centre, radius, accept)
+  radius = math.min(radius or 40, 80)
+  for ring = 6, radius do
+    for dx = -ring, ring do
+      for _, dy in ipairs({-ring, ring}) do
+        local spot = {x = math.floor(centre.x) + dx, y = math.floor(centre.y) + dy}
+        if body.surface.count_entities_filtered{type = "resource",
+          area = {{spot.x - 3, spot.y - 3}, {spot.x + 7, spot.y + 15}}} == 0
+          and accept(spot, defines.direction.north) then return spot end
+      end
+    end
+    for dy = 1 - ring, ring - 1 do
+      for _, dx in ipairs({-ring, ring}) do
+        local spot = {x = math.floor(centre.x) + dx, y = math.floor(centre.y) + dy}
+        if body.surface.count_entities_filtered{type = "resource",
+          area = {{spot.x - 3, spot.y - 3}, {spot.x + 7, spot.y + 15}}} == 0
+          and accept(spot, defines.direction.north) then return spot end
+      end
+    end
+  end
+end
+
 -- A row of drills facing north, with a clear lane above them for the belt their
 -- output drops onto. The row is slid around the patch to find the line with the
 -- most ore under it.
 function Works.drill_row(body, argument)
   local surface, force = body.surface, body.force
   local drill = argument.drill or "electric-mining-drill"
+  local burner = drill == "burner-mining-drill"
+  -- The 2x2 burner drill's north output vector is (-0.35, -1.3), so its
+  -- receiving belt is on the left half of the tile directly in front.
   local resource = argument.resource or "coal"
   local wanted = argument.count or 4
   local patch = argument.patch
 
   local best
   for dy = -8, 8 do
-    local y = tile_centre(patch.y) + dy
+    local y = (burner and math.floor(patch.y) or tile_centre(patch.y)) + dy
     for shift = -6, 6 do
       local row = {}
       for index = 0, wanted - 1 do
-        local x = tile_centre(patch.x) + shift + index * 3
+        local x = (burner and math.floor(patch.x) or tile_centre(patch.x)) + shift + index * (burner and 2 or 3)
         local centre = {x = x, y = y}
-        if ore_under(surface, resource, centre) >= 5
+        if ore_under(surface, resource, centre) >= (burner and 2 or 5)
           and surface.can_place_entity
           {
             name = drill, position = centre, direction = defines.direction.north,
@@ -256,7 +283,7 @@ function Works.drill_row(body, argument)
           }
           and surface.can_place_entity
           {
-            name = "transport-belt", position = {x = x, y = y - 2}, force = force,
+            name = "transport-belt", position = {x = burner and x - 0.5 or x, y = y - (burner and 1.5 or 2)}, force = force,
             build_check_type = defines.build_check_type.manual,
           }
         then
@@ -274,7 +301,7 @@ function Works.drill_row(body, argument)
   end
 
   local ghosts = {}
-  for _, centre in pairs(best) do
+  for _, centre in ipairs(best) do
     local placed = ghost(surface, force, drill, centre, defines.direction.north)
     if placed then ghosts[#ghosts + 1] = placed end
   end
@@ -282,8 +309,8 @@ function Works.drill_row(body, argument)
   -- Poles under the row, on the side away from the belt, so every drill is inside
   -- somebody's supply area rather than only the one nearest the pole run.
   local poles = {}
-  for index, centre in pairs(best) do
-    if index == 1 or index % 2 == 1 or index == #best then
+  for index, centre in ipairs(best) do
+    if not burner and (index == 1 or index % 2 == 1 or index == #best) then
       local spot = {x = centre.x, y = centre.y + 2}
       if ghost(surface, force, argument.pole or "medium-electric-pole", spot) then
         poles[#poles + 1] = spot
@@ -295,16 +322,18 @@ function Works.drill_row(body, argument)
   return
   {
     drills = #ghosts,
+    machines = best,
     poles = poles,
     lane = {
-      from = {x = first.x, y = first.y - 2},
-      to = {x = last.x, y = last.y - 2},
+      from = {x = burner and first.x - 0.5 or first.x, y = first.y - (burner and 1.5 or 2)},
+      to = {x = burner and last.x - 0.5 or last.x, y = last.y - (burner and 1.5 or 2)},
     },
   }
 end
 
--- A belt from the drills' lane to something that burns what is on it, ending in
--- an inserter that faces the target. Two straight runs, never a diagonal.
+-- A belt from the drills' lane to a receiving machine, ending at an inserter.
+-- Search tile by tile around obstacles and ghosts; leaving a gap would make a
+-- visually plausible but nonfunctional line.
 function Works.belt_line(body, argument)
   local surface, force = body.surface, body.force
   local belt = argument.belt or "transport-belt"
@@ -318,65 +347,113 @@ function Works.belt_line(body, argument)
   local box = target.bounding_box
   local sides =
   {
-    {x = tile_centre(target.position.x), y = math.floor(box.left_top.y) - 0.5, direction = defines.direction.south},
-    {x = tile_centre(target.position.x), y = math.floor(box.right_bottom.y) + 0.5, direction = defines.direction.north},
-    {x = math.floor(box.left_top.x) - 0.5, y = tile_centre(target.position.y), direction = defines.direction.east},
-    {x = math.floor(box.right_bottom.x) + 0.5, y = tile_centre(target.position.y), direction = defines.direction.west},
+    {x = tile_centre(target.position.x), y = math.floor(box.left_top.y) - 0.5, direction = defines.direction.north},
+    {x = tile_centre(target.position.x), y = math.floor(box.right_bottom.y) + 0.5, direction = defines.direction.south},
+    {x = math.floor(box.left_top.x) - 0.5, y = tile_centre(target.position.y), direction = defines.direction.west},
+    {x = math.floor(box.right_bottom.x) + 0.5, y = tile_centre(target.position.y), direction = defines.direction.east},
   }
 
-  local inserter, feed
-  for _, side in ipairs(sides) do
-    local behind =
-    {
-      x = side.x + (side.direction == defines.direction.east and -1 or side.direction == defines.direction.west and 1 or 0),
-      y = side.y + (side.direction == defines.direction.south and -1 or side.direction == defines.direction.north and 1 or 0),
-    }
-    if not inserter and surface.count_entities_filtered
-    {
-      name = "entity-ghost", area = footprint(argument.inserter or "inserter", side, side.direction),
-    } == 0 and surface.can_place_entity
-    {
-      name = argument.inserter or "inserter", position = side, direction = side.direction,
-      force = force, build_check_type = defines.build_check_type.manual,
-    } then
-      inserter = {position = side, direction = side.direction}
-      feed = behind
+  local moves = {
+    {dx = 1, dy = 0}, {dx = -1, dy = 0},
+    {dx = 0, dy = 1}, {dx = 0, dy = -1},
+  }
+  local function key(point)
+    return string.format("%.1f,%.1f", point.x, point.y)
+  end
+  local function available(point)
+    return surface.can_place_entity{
+      name = belt, position = point, force = force,
+      build_check_type = defines.build_check_type.manual,
+    } and surface.count_entities_filtered{
+      name = "entity-ghost", area = footprint(belt, point),
+    } == 0
+  end
+  local function route(feed)
+    local function remaining(point)
+      return math.abs(point.x - feed.x) + math.abs(point.y - feed.y)
+    end
+    local start = {x = from.x, y = from.y, steps = 0}
+    local first = remaining(start)
+    if first >= limit then return nil end
+    local buckets = {[first] = {start}}
+    local best_steps = {[key(start)] = 0}
+    local previous = {}
+    local target_key = key(feed)
+    local score, expanded = first, 0
+    while score < limit and expanded < 30000 do
+      local bucket = buckets[score]
+      local at = bucket and table.remove(bucket)
+      if at then
+        if at.steps == best_steps[key(at)] then
+          if key(at) == target_key then
+            local path = {at}
+            while previous[key(path[1])] do table.insert(path, 1, previous[key(path[1])]) end
+            if #path <= limit then return path end
+            return nil
+          end
+          expanded = expanded + 1
+          for _, move in ipairs(moves) do
+            local next = {x = at.x + move.dx, y = at.y + move.dy}
+            local id = key(next)
+            local steps = at.steps + 1
+            local estimate = steps + remaining(next)
+            if estimate < limit and (not best_steps[id] or steps < best_steps[id]) and available(next) then
+              next.steps = steps
+              best_steps[id] = steps
+              previous[id] = at
+              buckets[estimate] = buckets[estimate] or {}
+              buckets[estimate][#buckets[estimate] + 1] = next
+            end
+          end
+        end
+      else
+        score = score + 1
+      end
     end
   end
-  if not inserter then return nil, "nowhere to put an inserter against the " .. target.name end
 
-  -- Run along x first, then along y, so the corner is a single turn.
-  local path = {}
-  local x, y = from.x, from.y
-  local steps = 0
-  while math.abs(x - feed.x) > 0.01 and steps < limit do
-    local direction = x < feed.x and defines.direction.east or defines.direction.west
-    path[#path + 1] = {position = {x = x, y = y}, direction = direction}
-    x = x + (x < feed.x and 1 or -1)
-    steps = steps + 1
+  local inserter, path
+  for _, side in ipairs(sides) do
+    local feed = {
+      x = side.x + (side.direction == defines.direction.east and 1 or side.direction == defines.direction.west and -1 or 0),
+      y = side.y + (side.direction == defines.direction.south and 1 or side.direction == defines.direction.north and -1 or 0),
+    }
+    if surface.count_entities_filtered{
+      name = "entity-ghost", area = footprint(argument.inserter or "inserter", side, side.direction),
+    } == 0 and surface.can_place_entity{
+      name = argument.inserter or "inserter", position = side, direction = side.direction,
+      force = force, build_check_type = defines.build_check_type.manual,
+    } and available(feed) then
+      path = route(feed)
+      if path then inserter = {position = side, direction = side.direction} break end
+    end
   end
-  while math.abs(y - feed.y) > 0.01 and steps < limit do
-    local direction = y < feed.y and defines.direction.south or defines.direction.north
-    path[#path + 1] = {position = {x = x, y = y}, direction = direction}
-    y = y + (y < feed.y and 1 or -1)
-    steps = steps + 1
+  if not path then
+    return nil, string.format("no clear belt route from %.1f,%.1f to %s at %.1f,%.1f within %d tiles",
+      from.x, from.y, target.ghost_name or target.name, target.position.x, target.position.y, limit)
   end
-  if steps >= limit then
-    return nil, string.format("that is more than %d tiles of belt away; too far to be worth it", limit)
-  end
-  path[#path + 1] = {position = {x = feed.x, y = feed.y}, direction = path[#path] and path[#path].direction or defines.direction.east}
 
-  -- Reserve the inserter first. Blueprint ghosts are ignored by
-  -- can_place_entity, so a belt run must not silently claim success when its
-  -- feed cannot be placed against the boiler.
-  if not ghost(surface, force, argument.inserter or "inserter", inserter.position, inserter.direction) then
-    return nil, "could not mark an inserter against the " .. target.name
+  local placed = {}
+  local function rollback()
+    for _, entity in ipairs(placed) do if entity.valid then entity.destroy() end end
   end
-  local ghosts = 1
-  for _, entry in ipairs(path) do
-    if ghost(surface, force, belt, entry.position, entry.direction) then ghosts = ghosts + 1 end
+  local entry = ghost(surface, force, argument.inserter or "inserter", inserter.position, inserter.direction)
+  if not entry then return nil, "could not mark an inserter against the " .. target.name end
+  placed[#placed + 1] = entry
+  for index, point in ipairs(path) do
+    local next = path[index + 1]
+    local direction = index > 1 and placed[#placed].direction or defines.direction.north
+    if next then
+      if next.x > point.x then direction = defines.direction.east
+      elseif next.x < point.x then direction = defines.direction.west
+      elseif next.y > point.y then direction = defines.direction.south
+      else direction = defines.direction.north end
+    end
+    local tile = ghost(surface, force, belt, point, direction)
+    if not tile then rollback(); return nil, "belt route became blocked while marking it" end
+    placed[#placed + 1] = tile
   end
-  return {belts = ghosts, length = #path}
+  return {belts = #path, length = #path}
 end
 
 -- Poles close enough together to carry power the whole way.

@@ -1,0 +1,505 @@
+{
+  "name": "red-science",
+  "title": "Automated red science line",
+  "description": "Crew gathers its own materials, builds burner drills and a compact smelting and assembly line, fuels it, and verifies that powered labs consume machine-made red packs. Requires existing steam power and a research queued that uses red science.",
+  "blueprint": "0eNqd1NtugzAMANBfqfwcKpKSXviMvU7TFFKvsxQMSui0quLfF1pt7bb0Ql+QCPGx4wjvoXJbbD1xB+UeyDYcoHzeQ6ANGzessakRSjAhYF054k1WG/tOjJmEXgDxGj+hlL1IBDlTne1R/YsA5I46wmOWw8vulbd1hT4i4jswdE1M8Lb1bCyCgLYJMarhwY5SLmAXn/2Q9I+hxNWK/1NTfcBmU53iZg9yizRXiPPWXIyWMh2u721QcSwiZcx/DOKAvotrl+tIl7EYQeg0sRxBrNLE6g5CnV2HgDV5tMevRQKU+am9tXEuQxe3e7JZ27hEkzN1/YxSPujJ/AKoRoLy+j3K2ThP3jhvMY7TNzg9jvvdvThqqMM6Bp8mnBj+OowDCp5wPQmWkC1ObOMH7QN9OGB6rla6UDrP1SKXy77/AuTtreo=",
+  "align": "stone-furnace",
+  "requires_recipes": [
+    "burner-mining-drill",
+    "stone-furnace",
+    "assembling-machine-1",
+    "lab",
+    "inserter",
+    "transport-belt",
+    "small-electric-pole",
+    "automation-science-pack"
+  ],
+  "steps": [
+    {
+      "do": "say",
+      "message": "Gathering materials for a burner-drill red science line. This will take a while."
+    },
+    {
+      "do": "say",
+      "message": "plates come out of a furnace, not my hands."
+    },
+    {
+      "do": "include",
+      "directive": "build",
+      "parameters": {
+        "item": "stone-furnace",
+        "count": 1,
+        "reach": 512
+      },
+      "when": {
+        "exists": {
+          "entity": "stone-furnace",
+          "within": 24,
+          "at_most": 0
+        }
+      }
+    },
+    {
+      "do": "label",
+      "name": "red_iron_smelting"
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "coal",
+        "kind": "name",
+        "amount": 600,
+        "reach": 512
+      },
+      "when": {
+        "carrying": {
+          "item": "coal",
+          "less_than": 20
+        },
+        "machine": {
+          "entity": "stone-furnace",
+          "item": "coal",
+          "within": 24,
+          "at_most": 3
+        }
+      }
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "iron-ore",
+        "kind": "name",
+        "amount": 25,
+        "reach": 512
+      },
+      "when": {
+        "carrying": {
+          "item": "iron-ore",
+          "less_than": 25
+        },
+        "machine": {
+          "entity": "stone-furnace",
+          "item": "iron-ore",
+          "within": 24,
+          "at_most": 3
+        }
+      }
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "coal",
+      "count": 10,
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "iron-ore",
+      "count": 12,
+      "optional": true
+    },
+    {
+      "do": "say",
+      "message": "while that smelts, a second furnace."
+    },
+    {
+      "do": "include",
+      "directive": "build",
+      "parameters": {
+        "item": "stone-furnace",
+        "count": 1,
+        "reach": 512
+      },
+      "when": {
+        "exists": {
+          "entity": "stone-furnace",
+          "within": 24,
+          "at_most": 1
+        }
+      },
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "coal",
+      "count": 10,
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "iron-ore",
+      "count": 12,
+      "optional": true
+    },
+    {
+      "do": "wait",
+      "ticks": 180
+    },
+    {
+      "do": "take",
+      "from": "stone-furnace",
+      "optional": true
+    },
+    {
+      "do": "jump",
+      "to": "red_iron_smelting",
+      "limit": 400,
+      "when": {
+        "carrying": {
+          "item": "iron-plate",
+          "less_than": 500
+        }
+      }
+    },
+    {
+      "do": "say",
+      "message": "plates are done."
+    },
+    {
+      "do": "say",
+      "message": "plates come out of a furnace, not my hands."
+    },
+    {
+      "do": "include",
+      "directive": "build",
+      "parameters": {
+        "item": "stone-furnace",
+        "count": 1,
+        "reach": 512
+      },
+      "when": {
+        "exists": {
+          "entity": "stone-furnace",
+          "within": 24,
+          "at_most": 0
+        }
+      }
+    },
+    {
+      "do": "label",
+      "name": "red_copper_smelting"
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "coal",
+        "kind": "name",
+        "amount": 600,
+        "reach": 512
+      },
+      "when": {
+        "carrying": {
+          "item": "coal",
+          "less_than": 20
+        },
+        "machine": {
+          "entity": "stone-furnace",
+          "item": "coal",
+          "within": 24,
+          "at_most": 3
+        }
+      }
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "copper-ore",
+        "kind": "name",
+        "amount": 25,
+        "reach": 512
+      },
+      "when": {
+        "carrying": {
+          "item": "copper-ore",
+          "less_than": 25
+        },
+        "machine": {
+          "entity": "stone-furnace",
+          "item": "copper-ore",
+          "within": 24,
+          "at_most": 3
+        }
+      }
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "coal",
+      "count": 10,
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "copper-ore",
+      "count": 12,
+      "optional": true
+    },
+    {
+      "do": "say",
+      "message": "while that smelts, a second furnace."
+    },
+    {
+      "do": "include",
+      "directive": "build",
+      "parameters": {
+        "item": "stone-furnace",
+        "count": 1,
+        "reach": 512
+      },
+      "when": {
+        "exists": {
+          "entity": "stone-furnace",
+          "within": 24,
+          "at_most": 1
+        }
+      },
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "coal",
+      "count": 10,
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "copper-ore",
+      "count": 12,
+      "optional": true
+    },
+    {
+      "do": "wait",
+      "ticks": 180
+    },
+    {
+      "do": "take",
+      "from": "stone-furnace",
+      "optional": true
+    },
+    {
+      "do": "jump",
+      "to": "red_copper_smelting",
+      "limit": 400,
+      "when": {
+        "carrying": {
+          "item": "copper-plate",
+          "less_than": 150
+        }
+      }
+    },
+    {
+      "do": "say",
+      "message": "plates are done."
+    },
+    {
+      "do": "make",
+      "item": "burner-mining-drill",
+      "count": 2,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "stone-furnace",
+      "count": 2,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "assembling-machine-1",
+      "count": 2,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "lab",
+      "count": 1,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "inserter",
+      "count": 6,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "transport-belt",
+      "count": 200,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "small-electric-pole",
+      "count": 30,
+      "radius": 512
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "coal",
+        "amount": 600,
+        "reach": 512
+      }
+    },
+    {
+      "do": "find_power",
+      "radius": 256,
+      "as": "power_pole"
+    },
+    {
+      "do": "find_resource",
+      "resource": "iron-ore",
+      "radius": 512,
+      "as": "iron"
+    },
+    {
+      "do": "find_resource",
+      "resource": "copper-ore",
+      "radius": 512,
+      "as": "copper"
+    },
+    {
+      "do": "find_site",
+      "what": "factory",
+      "near": "iron_centre",
+      "radius": 48,
+      "as": "factory"
+    },
+    {
+      "do": "stamp",
+      "at": "factory",
+      "align": "stone-furnace",
+      "radius": 24
+    },
+    {
+      "do": "drill_row",
+      "patch": "iron_centre",
+      "resource": "iron-ore",
+      "drill": "burner-mining-drill",
+      "count": 1,
+      "as": "iron_drill"
+    },
+    {
+      "do": "drill_row",
+      "patch": "copper_centre",
+      "resource": "copper-ore",
+      "drill": "burner-mining-drill",
+      "count": 1,
+      "as": "copper_drill"
+    },
+    {
+      "do": "belt_line",
+      "from": "iron_drill_lane_from",
+      "to": "stone-furnace_1",
+      "entity": "stone-furnace",
+      "belt": "transport-belt",
+      "inserter": "inserter",
+      "limit": 190
+    },
+    {
+      "do": "belt_line",
+      "from": "copper_drill_lane_from",
+      "to": "stone-furnace_2",
+      "entity": "stone-furnace",
+      "belt": "transport-belt",
+      "inserter": "inserter",
+      "limit": 190
+    },
+    {
+      "do": "pole_line",
+      "from": "power_pole",
+      "to": "small-electric-pole_1",
+      "pole": "small-electric-pole",
+      "spacing": 5
+    },
+    {
+      "do": "say",
+      "message": "The layout is marked. Building drills, belts, furnaces, assemblers, inserters, poles, and lab."
+    },
+    {
+      "do": "build_ghosts",
+      "search": 256
+    },
+    {
+      "do": "set_recipe",
+      "at": "assembling-machine-1_1",
+      "recipe": "iron-gear-wheel"
+    },
+    {
+      "do": "set_recipe",
+      "at": "assembling-machine-1_2",
+      "recipe": "automation-science-pack"
+    },
+    {
+      "do": "fuel_all",
+      "item": "coal",
+      "count": 100,
+      "targets": [
+        {
+          "at": "iron_drill_machine",
+          "name": "burner-mining-drill"
+        },
+        {
+          "at": "copper_drill_machine",
+          "name": "burner-mining-drill"
+        },
+        {
+          "at": "stone-furnace_1",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "stone-furnace_2",
+          "name": "stone-furnace"
+        },
+        {
+          "at": "power_boiler",
+          "name": "boiler"
+        }
+      ]
+    },
+    {
+      "do": "check_power",
+      "from": "steam-engine",
+      "to": "lab",
+      "search": 256
+    },
+    {
+      "do": "check_production",
+      "item": "automation-science-pack",
+      "minimum": 1,
+      "ticks": 108000,
+      "refuel_interval": 28800,
+      "refuel": [
+        {
+          "at": "iron_drill_machine",
+          "name": "burner-mining-drill"
+        },
+        {
+          "at": "copper_drill_machine",
+          "name": "burner-mining-drill"
+        },
+        {
+          "at": "power_boiler",
+          "name": "boiler"
+        }
+      ],
+      "assembler_at": "assembling-machine-1_2",
+      "lab_at": "lab_1"
+    },
+    {
+      "do": "say",
+      "message": "Red science is being made and consumed by a powered lab."
+    }
+  ]
+}

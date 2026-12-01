@@ -1,0 +1,363 @@
+{
+  "name": "red-science-power",
+  "title": "Bootstrap steam for red science",
+  "description": "Crew smelts and crafts a small steam block from mined materials, then builds and fuels it on a shore.",
+  "anchor": {
+    "find": "pump_spot",
+    "near": "body",
+    "radius": 128,
+    "describe": "a shore for a pump and steam engine"
+  },
+  "blueprint": "0eNp10c1uwyAMB/BXqXwmVULDlnHtY0zVRFK3s8SXgKyrIt59JNNyWNMjBv/8F56g1yP6QDaBnIAGZyPI9wkiXa3Sc80qgyAhJlSmQnsli5AZkD3jN8gmnxigTZQIfzuXw/3DjqbHUB6wVTBK6wo1DinQUHmnERh4F0uvs/Oo2Wv3gsEdJO/2Imf24HG2meg5dKgLxOBMoQxe7tsN9rCyvSNdKo9g94Rr+IbXrp67XOKnC1j50fgt9i8n/w93899SQjOnWtfEQKsey2rg6JTeJbfz7rYE/sIQl0bxwt9Ey0Vd89e66XL+AV3dnmI=",
+  "align": "offshore-pump",
+  "requires_recipes": [
+    "offshore-pump",
+    "boiler",
+    "steam-engine",
+    "small-electric-pole"
+  ],
+  "steps": [
+    {
+      "do": "say",
+      "message": "Gathering and crafting a small steam block."
+    },
+    {
+      "do": "say",
+      "message": "plates come out of a furnace, not my hands."
+    },
+    {
+      "do": "include",
+      "directive": "build",
+      "parameters": {
+        "item": "stone-furnace",
+        "count": 1,
+        "reach": 512
+      },
+      "when": {
+        "exists": {
+          "entity": "stone-furnace",
+          "within": 24,
+          "at_most": 0
+        }
+      }
+    },
+    {
+      "do": "label",
+      "name": "power_iron_smelting"
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "coal",
+        "kind": "name",
+        "amount": 20,
+        "reach": 512
+      },
+      "when": {
+        "carrying": {
+          "item": "coal",
+          "less_than": 20
+        },
+        "machine": {
+          "entity": "stone-furnace",
+          "item": "coal",
+          "within": 24,
+          "at_most": 3
+        }
+      }
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "iron-ore",
+        "kind": "name",
+        "amount": 25,
+        "reach": 512
+      },
+      "when": {
+        "carrying": {
+          "item": "iron-ore",
+          "less_than": 25
+        },
+        "machine": {
+          "entity": "stone-furnace",
+          "item": "iron-ore",
+          "within": 24,
+          "at_most": 3
+        }
+      }
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "coal",
+      "count": 10,
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "iron-ore",
+      "count": 12,
+      "optional": true
+    },
+    {
+      "do": "say",
+      "message": "while that smelts, a second furnace."
+    },
+    {
+      "do": "include",
+      "directive": "build",
+      "parameters": {
+        "item": "stone-furnace",
+        "count": 1,
+        "reach": 512
+      },
+      "when": {
+        "exists": {
+          "entity": "stone-furnace",
+          "within": 24,
+          "at_most": 1
+        }
+      },
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "coal",
+      "count": 10,
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "iron-ore",
+      "count": 12,
+      "optional": true
+    },
+    {
+      "do": "wait",
+      "ticks": 180
+    },
+    {
+      "do": "take",
+      "from": "stone-furnace",
+      "optional": true
+    },
+    {
+      "do": "jump",
+      "to": "power_iron_smelting",
+      "limit": 400,
+      "when": {
+        "carrying": {
+          "item": "iron-plate",
+          "less_than": 80
+        }
+      }
+    },
+    {
+      "do": "say",
+      "message": "plates are done."
+    },
+    {
+      "do": "say",
+      "message": "plates come out of a furnace, not my hands."
+    },
+    {
+      "do": "include",
+      "directive": "build",
+      "parameters": {
+        "item": "stone-furnace",
+        "count": 1,
+        "reach": 512
+      },
+      "when": {
+        "exists": {
+          "entity": "stone-furnace",
+          "within": 24,
+          "at_most": 0
+        }
+      }
+    },
+    {
+      "do": "label",
+      "name": "power_copper_smelting"
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "coal",
+        "kind": "name",
+        "amount": 20,
+        "reach": 512
+      },
+      "when": {
+        "carrying": {
+          "item": "coal",
+          "less_than": 20
+        },
+        "machine": {
+          "entity": "stone-furnace",
+          "item": "coal",
+          "within": 24,
+          "at_most": 3
+        }
+      }
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "copper-ore",
+        "kind": "name",
+        "amount": 25,
+        "reach": 512
+      },
+      "when": {
+        "carrying": {
+          "item": "copper-ore",
+          "less_than": 25
+        },
+        "machine": {
+          "entity": "stone-furnace",
+          "item": "copper-ore",
+          "within": 24,
+          "at_most": 3
+        }
+      }
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "coal",
+      "count": 10,
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "copper-ore",
+      "count": 12,
+      "optional": true
+    },
+    {
+      "do": "say",
+      "message": "while that smelts, a second furnace."
+    },
+    {
+      "do": "include",
+      "directive": "build",
+      "parameters": {
+        "item": "stone-furnace",
+        "count": 1,
+        "reach": 512
+      },
+      "when": {
+        "exists": {
+          "entity": "stone-furnace",
+          "within": 24,
+          "at_most": 1
+        }
+      },
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "coal",
+      "count": 10,
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "copper-ore",
+      "count": 12,
+      "optional": true
+    },
+    {
+      "do": "wait",
+      "ticks": 180
+    },
+    {
+      "do": "take",
+      "from": "stone-furnace",
+      "optional": true
+    },
+    {
+      "do": "jump",
+      "to": "power_copper_smelting",
+      "limit": 400,
+      "when": {
+        "carrying": {
+          "item": "copper-plate",
+          "less_than": 10
+        }
+      }
+    },
+    {
+      "do": "say",
+      "message": "plates are done."
+    },
+    {
+      "do": "make",
+      "item": "offshore-pump",
+      "count": 1,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "boiler",
+      "count": 1,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "steam-engine",
+      "count": 1,
+      "radius": 512
+    },
+    {
+      "do": "make",
+      "item": "small-electric-pole",
+      "count": 1,
+      "radius": 512
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "coal",
+        "amount": 100,
+        "reach": 512
+      }
+    },
+    {
+      "do": "stamp",
+      "at": "anchor",
+      "align": "offshore-pump",
+      "radius": 24
+    },
+    {
+      "do": "build_ghosts"
+    },
+    {
+      "do": "insert",
+      "into": "boiler",
+      "item": "coal",
+      "count": 100
+    },
+    {
+      "do": "check_steam",
+      "ticks": 1800
+    },
+    {
+      "do": "say",
+      "message": "The steam block is burning."
+    }
+  ]
+}

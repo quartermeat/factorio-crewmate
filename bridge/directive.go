@@ -89,6 +89,7 @@ func (d *Directive) validate() error {
 		verb, _ := step["do"].(string)
 		switch verb {
 		case "say", "goto", "stamp", "build_ghosts", "insert", "take", "place", "connect", "wait",
+			"fuel_all", "set_recipe", "find_power", "check_steam", "check_production",
 			"find_resource", "find_site", "drill_row", "belt_line", "pole_line", "check_power", "mine",
 			"label", "jump", "include", "make", "craft", "survey", "explore",
 			"shared_chest_place", "stash", "fetch", "power_link", "salvage":

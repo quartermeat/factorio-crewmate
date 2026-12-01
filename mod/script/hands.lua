@@ -181,6 +181,17 @@ function Hands.insert(body, argument)
   return target, nil, moved
 end
 
+-- A blueprint can place an assembler, but its recipe must be set on the real
+-- machine after Crew builds it. This changes no inventory or machine output.
+function Hands.set_recipe(body, entity, recipe)
+  if not (entity and entity.valid) then return nil, "that assembler is not built" end
+  if not Hands.within_reach(body, entity.position) then return nil, "out of reach" end
+  local available = body.force.recipes[recipe]
+  if not (available and available.enabled) then return nil, recipe .. " is not unlocked" end
+  if not entity.set_recipe(recipe) then return nil, entity.name .. " cannot make " .. recipe end
+  return entity
+end
+
 -- Wires two poles together. Copper wire between poles is free in the sense that
 -- the game does not charge for it either.
 -- The other half of insert. A furnace fills its output slot and, until now,
@@ -305,7 +316,7 @@ function Hands.plan_stamp(body, argument)
   if not entities then return nil, err end
 
   local anchor
-  for _, entity in pairs(entities) do
+  for _, entity in ipairs(entities) do
     if entity.name == argument.entity then anchor = entity break end
   end
   if not anchor then
@@ -316,7 +327,7 @@ function Hands.plan_stamp(body, argument)
   if rotation % 4 ~= 0 then rotation = defines.direction.north end
 
   local planned = {}
-  for _, entity in pairs(entities) do
+  for _, entity in ipairs(entities) do
     local offset = rotate(
       {x = entity.position.x - anchor.position.x, y = entity.position.y - anchor.position.y},
       rotation)
@@ -362,7 +373,9 @@ function Hands.stamp_aligned(body, argument)
     end
     ghosts[#ghosts + 1] = ghost
   end
-  return Hands.shopping_list(ghosts)
+  local shopping = Hands.shopping_list(ghosts)
+  shopping.layout = planned
+  return shopping
 end
 
 function Hands.blueprint_layout(blueprint)

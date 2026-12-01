@@ -426,6 +426,53 @@ HANDLERS.insert = function(plan, body, step)
   advance(plan)
 end
 
+-- Fill only the named machines in this layout. The items still come from
+-- Crew's pockets, and each insertion still requires walking into build reach.
+HANDLERS.fuel_all = function(plan, body, step)
+  local targets = step.targets or {}
+  local index = plan.fuel_index or 1
+  local target = targets[index]
+  if not target then
+    plan.fuel_index = nil
+    advance(plan)
+    return
+  end
+  local spot = marked(plan, target.at)
+  if not spot then return fail(plan, "I have not marked " .. tostring(target.at)) end
+  if not approach(body, spot) then return end
+  local machine = body.surface.find_entities_filtered{
+    name = target.name, position = spot, radius = 0.5, force = body.force,
+  }[1]
+  if not machine then return fail(plan, target.name .. " was not built at " .. target.at) end
+  local fuel = machine.get_fuel_inventory()
+  if step.minimum and fuel and fuel.get_item_count(step.item or "coal") >= step.minimum then
+    record(plan, "fuelled", target.at .. " has enough fuel")
+    plan.fuel_index = index + 1
+    plan.step_started = game.tick
+    return
+  end
+  local filled, err, moved = Hands.insert(body, {
+    x = spot.x, y = spot.y, into = target.name, item = step.item or "coal", count = step.count or 100,
+  })
+  if not filled then return fail(plan, err) end
+  record(plan, "fuelled", string.format("%s with %d coal", target.at, moved))
+  plan.fuel_index = index + 1
+  plan.step_started = game.tick
+end
+
+HANDLERS.set_recipe = function(plan, body, step)
+  local spot = marked(plan, step.at)
+  if not spot then return fail(plan, "I have not marked " .. tostring(step.at)) end
+  if not approach(body, spot) then return end
+  local machines = body.surface.find_entities_filtered{
+    name = step.entity or "assembling-machine-1", position = spot, radius = 0.5, force = body.force,
+  }
+  local set, err = Hands.set_recipe(body, machines[1], step.recipe)
+  if not set then return fail(plan, err) end
+  record(plan, "recipe", step.recipe)
+  advance(plan)
+end
+
 HANDLERS.connect = function(plan, body, step)
   if not approach(body, {x = step.from_x, y = step.from_y}) then return end
   local connected, err = Hands.connect(body, step)
@@ -464,6 +511,11 @@ HANDLERS.stamp = function(plan, body, step)
     {step.x + (step.radius or 32), step.y + (step.radius or 32)},
   }
   record(plan, "stamped", string.format("%d ghosts", stamped.ghosts))
+  local counts = {}
+  for _, entry in ipairs(stamped.layout or {}) do
+    counts[entry.name] = (counts[entry.name] or 0) + 1
+    mark(plan, entry.name .. "_" .. counts[entry.name], entry.position)
+  end
   advance(plan)
 end
 
@@ -474,7 +526,7 @@ end
 local REACH_ATTEMPT = 60 * 20
 
 HANDLERS.build_ghosts = function(plan, body, step)
-  local site = plan.site or site_of(plan, body, 128)
+  local site = step.search and site_of(plan, body, step.search) or plan.site or site_of(plan, body, 128)
   plan.unreachable = plan.unreachable or {}
 
   local built, reason, position, key = Hands.build_nearest_ghost(body, site, plan.unreachable, plan.anchor)
@@ -548,6 +600,38 @@ HANDLERS.find_resource = function(plan, body, step)
   advance(plan)
 end
 
+HANDLERS.find_power = function(plan, body, step)
+  local radius = step.radius or 256
+  local engines = body.surface.find_entities_filtered{
+    name = "steam-engine", position = body.position, radius = radius, force = body.force,
+  }
+  local poles = body.surface.find_entities_filtered{
+    type = "electric-pole", position = body.position, radius = radius, force = body.force,
+  }
+  local best, best_gap, source
+  for _, engine in ipairs(engines) do
+    if engine.electric_network_id then
+      for _, pole in ipairs(poles) do
+        if pole.electric_network_id == engine.electric_network_id then
+          local dx, dy = pole.position.x - body.position.x, pole.position.y - body.position.y
+          local gap = dx * dx + dy * dy
+          if not best_gap or gap < best_gap then best, best_gap, source = pole, gap, engine end
+        end
+      end
+    end
+  end
+  if not best then return fail(plan, "no steam-powered pole nearby; build the steam block first") end
+  local boiler = body.surface.find_entities_filtered{
+    name = "boiler", position = source.position, radius = 32, force = body.force, limit = 1,
+  }[1]
+  if not boiler then return fail(plan, "steam engine has no boiler nearby to fuel") end
+  mark(plan, step.as or "power_pole", {x = best.position.x, y = best.position.y})
+  mark(plan, "power_engine", {x = source.position.x, y = source.position.y})
+  mark(plan, "power_boiler", {x = boiler.position.x, y = boiler.position.y})
+  record(plan, "found", "steam-powered pole")
+  advance(plan)
+end
+
 -- Pick the site for a blueprint at run time: the shore nearest the coal, rather
 -- than the shore nearest wherever the body happened to be standing.
 HANDLERS.find_site = function(plan, body, step)
@@ -558,6 +642,15 @@ HANDLERS.find_site = function(plan, body, step)
   -- alone picked shores where the pole beside it landed in the water, and the
   -- stamp step then failed on a spot find_site had just approved.
   local accept = Works.blueprint_fits(body, step.blueprint, step.align)
+  if step.what == "factory" then
+    if not accept then return fail(plan, "factory layout is missing") end
+    local spot = Works.factory_spot(body, near, step.radius, accept)
+    if not spot then return fail(plan, "no clear place for the red science layout near the ore") end
+    mark(plan, step.as or "factory", spot)
+    record(plan, "found", "factory site")
+    advance(plan)
+    return
+  end
   local spots = Works.pump_spots(body, near, step.radius, 1, accept)
   if #spots == 0 then
     return fail(plan, string.format("no %s within %d tiles of there%s", step.what or "site", step.radius or 64,
@@ -578,6 +671,7 @@ HANDLERS.drill_row = function(plan, body, step)
   mark(plan, (step.as or "drills") .. "_lane_from", row.lane.from)
   mark(plan, (step.as or "drills") .. "_lane_to", row.lane.to)
   mark(plan, step.as or "drills", row.lane.from)
+  if row.machines[1] then mark(plan, (step.as or "drills") .. "_machine", row.machines[1]) end
   plan.site = nil -- the site now spans both ends of the job
   record(plan, "marked out", string.format("%d drills", row.drills))
   advance(plan)
@@ -586,7 +680,18 @@ end
 HANDLERS.belt_line = function(plan, body, step)
   local from = marked(plan, step.from)
   if not from then return fail(plan, "I do not know where to start the belt") end
-  local target = find_thing(plan, body, step.to, step.search)
+  local target
+  local at = marked(plan, step.to)
+  if at then
+    target = body.surface.find_entities_filtered{name = step.entity, position = at, radius = 0.5, force = body.force}[1]
+    if not target then
+      for _, candidate in ipairs(body.surface.find_entities_filtered{name = "entity-ghost", position = at, radius = 0.5, force = body.force}) do
+        if candidate.ghost_name == step.entity then target = candidate break end
+      end
+    end
+  else
+    target = find_thing(plan, body, step.to, step.search)
+  end
   if not target then return fail(plan, "there is no " .. tostring(step.to) .. " to belt into") end
   local run, err = Works.belt_line(body, {
     from = from, target = target, belt = step.belt, inserter = step.inserter, limit = step.limit,
@@ -870,6 +975,78 @@ HANDLERS.check_power = function(plan, body, step)
     announce(string.format("%d of the %d %s are not powered yet.", total - connected, total, step.to))
   end
   advance(plan)
+end
+
+HANDLERS.check_steam = function(plan, body, step)
+  local engines = body.surface.find_entities_filtered{
+    name = "steam-engine", area = plan.site or site_of(plan, body, 64), force = body.force,
+  }
+  local engine = engines[1]
+  if not engine then return fail(plan, "no steam engine was built") end
+  local steam = engine.get_fluid(1)
+  if steam and steam.amount > 1 then
+    record(plan, "checked", string.format("steam reached the engine: %.0f fluid", steam.amount))
+    advance(plan)
+    return
+  end
+  if game.tick - plan.step_started >= (step.ticks or 60 * 30) then
+    return fail(plan, "steam did not reach the engine; check pump and boiler alignment")
+  end
+end
+
+-- Observe actual machine production and lab consumption over game time. Hand
+-- crafting never counts toward this test because the baseline is taken after
+-- construction and no crafting step follows it.
+HANDLERS.check_production = function(plan, body, step)
+  local stats = body.force.get_item_production_statistics(body.surface)
+  local item = step.item or "automation-science-pack"
+  local assembler_at = marked(plan, step.assembler_at)
+  local lab_at = marked(plan, step.lab_at)
+  if not (assembler_at and lab_at) then return fail(plan, "red science machines were not marked") end
+  local assembler = body.surface.find_entities_filtered{
+    name = "assembling-machine-1", position = assembler_at, radius = 0.5, force = body.force,
+  }[1]
+  local lab = body.surface.find_entities_filtered{
+    name = "lab", position = lab_at, radius = 0.5, force = body.force,
+  }[1]
+  if not (assembler and lab) then return fail(plan, "red science assembler or lab was not built") end
+  local produced = assembler.products_finished
+  local consumed = stats.get_output_count(item)
+  if not plan.production_baseline then
+    plan.production_baseline = {tick = game.tick, produced = produced, consumed = consumed,
+      lab_seen = lab.get_item_count(item) > 0,
+      announced = game.tick, refuel_at = game.tick + (step.refuel_interval or 60 * 60 * 8)}
+    announce("watching the red science line produce and feed the lab.", "progress")
+  end
+  local baseline = plan.production_baseline
+  if lab.get_item_count(item) > 0 then baseline.lab_seen = true end
+  local elapsed = game.tick - baseline.tick
+  if elapsed >= (step.ticks or 60 * 60 * 30) then
+    local made, used = produced - baseline.produced, consumed - baseline.consumed
+    plan.production_baseline = nil
+    if made < (step.minimum or 1) or used < 1 or not baseline.lab_seen then
+      return fail(plan, string.format("red science stalled: this assembler made %d packs; labs consumed %d; this lab received packs: %s in %.0f minutes",
+        made, used, tostring(baseline.lab_seen), elapsed / 3600))
+    end
+    record(plan, "verified", string.format("assemblers made %d red packs; labs consumed %d", made, used))
+    advance(plan)
+    return
+  end
+  if step.refuel and game.tick >= baseline.refuel_at then
+    baseline.refuel_at = game.tick + (step.refuel_interval or 60 * 60 * 8)
+    table.insert(plan.steps, plan.index, {
+      ["do"] = "fuel_all", item = "coal", count = 50, minimum = 20, targets = step.refuel,
+    })
+    plan.step_started = game.tick
+    announce("topping up the red science drills while the line runs.", "progress")
+    return
+  end
+  if game.tick - baseline.announced >= 60 * 60 * 5 then
+    baseline.announced = game.tick
+    announce(string.format("red science: %d made, %d consumed in %.0f minutes.",
+      produced - baseline.produced, consumed - baseline.consumed, elapsed / 3600), "progress")
+  end
+  plan.step_started = game.tick
 end
 
 -- Mine until it is carrying enough, or until the patch runs out. Progress keeps
