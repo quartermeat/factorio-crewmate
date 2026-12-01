@@ -431,8 +431,8 @@ func (s *supervisor) unavailable(detail string) error {
 func (s *supervisor) checkPending(o observation) error {
 	p := s.state.Pending
 	// An order prepared but never accepted, where the game shows no job and no
-	// plan running, was not delivered (e.g. the server was restarting).
-	if !p.Accepted && o.Job.State == "idle" && o.Plan.State != "running" && strings.Contains(s.state.Detail+s.state.LastOutcome, "connection refused") {
+	// plan running two minutes later, never ran (e.g. the server was restarting).
+	if !p.Accepted && o.Job.State == "idle" && o.Plan.State != "running" && s.now().Sub(p.PreparedAt) > 2*time.Minute {
 		s.state.Pending = nil
 		s.state.LastAction = ""
 		return s.save("action-not-sent", "previous order never reached the game; will decide again")

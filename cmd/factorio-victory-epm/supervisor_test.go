@@ -496,3 +496,15 @@ func TestRefusedOrderIsDroppedNotStuck(t *testing.T) {
 		t.Fatalf("refused order stuck: %+v", s.state)
 	}
 }
+
+func TestUnacceptedIdleOrderExpires(t *testing.T) {
+	s, _, _ := testSupervisor(t, "bootstrap-complete")
+	s.state.Pending = &pendingAction{Intent: "build", Item: "lab", Target: 1, Tick: 50, PreparedAt: s.now().Add(-3 * time.Minute)}
+	o := observation{Game: gameStatus{Tick: 100}, Job: jobStatus{State: "idle"}, Plan: planStatus{State: "done", Name: "smelt"}}
+	if err := s.checkPending(o); err != nil {
+		t.Fatal(err)
+	}
+	if s.state.Pending != nil || s.state.Phase != "action-not-sent" {
+		t.Fatalf("unaccepted order stuck: %+v", s.state)
+	}
+}
