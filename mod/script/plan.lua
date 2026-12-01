@@ -380,13 +380,27 @@ local function target_of(plan, body, step)
     end
     if #willing > 0 then candidates = willing end
   end
-  local best, best_held, best_gap
+  -- A lab needs every pack of the research at once: a red pack in a lab that
+  -- holds only red waits forever, so labs holding the other packs come first.
+  local function partners(candidate)
+    if candidate.type ~= "lab" or not step.item then return 0 end
+    local count = 0
+    local inventory = candidate.get_inventory(defines.inventory.lab_input)
+    if not inventory then return 0 end
+    for _, stack in pairs(inventory.get_contents()) do
+      if stack.name ~= step.item and stack.count > 0 then count = count + 1 end
+    end
+    return count
+  end
+  local best, best_held, best_gap, best_partners
   for _, candidate in pairs(candidates) do
     local held = step.item and candidate.get_item_count(step.item) or 0
+    local paired = partners(candidate)
     local dx, dy = candidate.position.x - body.position.x, candidate.position.y - body.position.y
     local gap = dx * dx + dy * dy
-    if not best or held < best_held or (held == best_held and gap < best_gap) then
-      best, best_held, best_gap = candidate, held, gap
+    if not best or paired > best_partners or (paired == best_partners and
+      (held < best_held or (held == best_held and gap < best_gap))) then
+      best, best_held, best_gap, best_partners = candidate, held, gap, paired
     end
   end
   return best and best.position
