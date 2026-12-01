@@ -308,6 +308,15 @@ func (s *supervisor) step(ctx context.Context) error {
 			arg = nil
 		}
 		if _, err := s.game.Call(ctx, name, arg); err != nil {
+			if notDelivered(err) {
+				// The server refused the connection, so the order never reached
+				// the game. Drop it and retry later instead of waiting forever.
+				s.state.Pending = nil
+				s.state.LastAction = ""
+				s.state.Failures++
+				s.state.NextDecision = s.now().Add(backoff(s.state.Failures))
+				return s.save("action-not-sent", fmt.Sprintf("%s not delivered (server unreachable); will decide again: %v", name, err))
+			}
 			return s.save("action-uncertain", fmt.Sprintf("%s call failed; inspect live state before any retry: %v", name, err))
 		}
 		p.Accepted = true
@@ -421,6 +430,13 @@ func (s *supervisor) unavailable(detail string) error {
 
 func (s *supervisor) checkPending(o observation) error {
 	p := s.state.Pending
+	// An order prepared but never accepted, where the game shows no job and no
+	// plan running, was not delivered (e.g. the server was restarting).
+	if !p.Accepted && o.Job.State == "idle" && o.Plan.State != "running" && strings.Contains(s.state.Detail+s.state.LastOutcome, "connection refused") {
+		s.state.Pending = nil
+		s.state.LastAction = ""
+		return s.save("action-not-sent", "previous order never reached the game; will decide again")
+	}
 	if o.Job.State == "running" {
 		if p.Intent == "build" && (o.Job.Kind != "build" || o.Job.Item != p.Item || o.Job.Count != p.Target) {
 			s.state.OwnerBlocked = true
@@ -470,6 +486,14 @@ func (s *supervisor) checkPending(o observation) error {
 		return s.save("blocked-action", s.state.LastOutcome)
 	}
 	return s.save("action-uncertain", "action outcome unresolved; refusing duplicate order")
+}
+
+// notDelivered reports errors where the request provably never reached the
+// game: the TCP connection to RCON was refused, or the password file was
+// unreadable before any connection was made.
+func notDelivered(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "connection refused") || strings.Contains(msg, "read campaign RCON password")
 }
 
 func backoff(n int) time.Duration {

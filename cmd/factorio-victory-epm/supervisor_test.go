@@ -476,3 +476,23 @@ func TestFastBuildCompletesWithoutSeeingItRun(t *testing.T) {
 		t.Fatal("credited a build plan that began before the order")
 	}
 }
+
+type refusingGame struct{ fakeGame }
+
+func (r *refusingGame) Call(ctx context.Context, name string, arg any) (json.RawMessage, error) {
+	if name == "job_build" {
+		return nil, errors.New("bridge call: exit status 1: crewmate: connect to 127.0.0.1:27016: connection refused")
+	}
+	return r.fakeGame.Call(ctx, name, arg)
+}
+
+func TestRefusedOrderIsDroppedNotStuck(t *testing.T) {
+	s, _, _ := testSupervisor(t, "bootstrap-complete")
+	s.game = &refusingGame{fakeGame{plan: "idle"}}
+	if err := s.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s.state.Pending != nil || s.state.Phase != "action-not-sent" || !s.state.NextDecision.After(s.now()) {
+		t.Fatalf("refused order stuck: %+v", s.state)
+	}
+}
