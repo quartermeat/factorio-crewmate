@@ -268,7 +268,7 @@ func (s *supervisor) step(ctx context.Context) error {
 	// The host EPM may run a long directive itself (named one per line in
 	// host-plans). Observe it; never latch it as a foreign owner.
 	if o.Plan.State == "running" && slices.Contains(strings.Fields(readBounded(filepath.Join(s.cfg.State, "host-plans"), 4096)), o.Plan.Name) && s.state.Pending == nil {
-		return s.save("host-plan-running", fmt.Sprintf("host directive %s at step %d/%d", o.Plan.Name, o.Plan.Step, o.Plan.Steps))
+		return s.save("host-plan-running", fmt.Sprintf("host directive %s at step %d/%d doing %s; carrying iron-plate %d copper-plate %d coal %d", o.Plan.Name, o.Plan.Step, o.Plan.Steps, o.Plan.Doing, o.Game.count("iron-plate"), o.Game.count("copper-plate"), o.Game.count("coal")))
 	}
 	if s.state.Pending != nil {
 		return s.checkPending(o)
