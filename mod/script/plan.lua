@@ -19,6 +19,7 @@ local BUILD_TIMEOUT = 60 * 60 * 4  -- building a whole site is allowed to take l
 local TICK_RATE = 15
 local MINE_STUCK_TICKS = 60 * 15
 local MINE_UNREACHABLE_LIMIT = 3
+local MINE_MOVED_TILES = 3
 
 local function crew()
   storage.crew = storage.crew or {}
@@ -875,15 +876,22 @@ HANDLERS.mine = function(plan, body, step)
       local dx, dy = position.x - body.position.x, position.y - body.position.y
       local gap = math.sqrt(dx * dx + dy * dy)
       local key = string.format("%.1f,%.1f", position.x, position.y)
-      if plan.mine_towards ~= key or not plan.mine_gap or gap < plan.mine_gap - 1 then
-        plan.mine_gap, plan.mine_towards, plan.mine_since = gap, key, game.tick
+      -- Walking around something (a wreck, a lake) briefly takes the body
+      -- further away in a straight line. Real ground covered is progress too;
+      -- only a body that stays put is stuck.
+      local here = body.position
+      local moved = plan.mine_pos and math.sqrt((here.x - plan.mine_pos.x) ^ 2 + (here.y - plan.mine_pos.y) ^ 2) or 0
+      if plan.mine_towards ~= key or not plan.mine_gap or gap < plan.mine_gap - 1 or moved >= MINE_MOVED_TILES then
+        plan.mine_gap = math.min(gap, plan.mine_towards == key and plan.mine_gap or gap)
+        plan.mine_towards, plan.mine_since = key, game.tick
+        plan.mine_pos = {x = here.x, y = here.y}
         plan.step_started = game.tick
       elseif game.tick - (plan.mine_since or game.tick) > MINE_STUCK_TICKS then
         -- Fifteen seconds of no ground gained: that one is behind water or a
         -- cliff. Give up on it specifically and try the next nearest.
         plan.mine_skip[key] = true
         plan.mine_skipped = (plan.mine_skipped or 0) + 1
-        plan.mine_gap, plan.mine_towards, plan.mine_since = nil, nil, nil
+        plan.mine_gap, plan.mine_towards, plan.mine_since, plan.mine_pos = nil, nil, nil, nil
         record(plan, "skipped", "could not get to " .. key)
         if plan.mine_skipped >= MINE_UNREACHABLE_LIMIT then
           return fail(plan, string.format("could not reach %s after trying %d nearby tiles",
@@ -893,7 +901,7 @@ HANDLERS.mine = function(plan, body, step)
         return
       end
       Body.sign(string.format("walking to the %s  %.0f tiles", item, gap))
-      Body.walk_to(position)
+      Body.walk_to(position, 1.5)
       return
     end
     return fail(plan, reason)

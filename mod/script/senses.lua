@@ -165,6 +165,8 @@ function Senses.status()
               or state.goal and string.format("walking to %.0f,%.0f", state.goal.x, state.goal.y)
               or "idle",
       inventory = inventory_of(body),
+      path = {waypoints = state.path and #state.path or 0, step = state.path_step or 0,
+        pending = state.path_request ~= nil, last = state.path_result or "none"},
     } or {missing = true, respawn_in = state.respawn_at and (state.respawn_at - game.tick) or nil},
     players = players,
     research = research,

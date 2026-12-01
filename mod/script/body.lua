@@ -109,7 +109,7 @@ end
 -- steering walks a companion into the first lake or cliff it meets and then
 -- stands there sidestepping, which is no use in a loop that is supposed to run
 -- without anyone watching it.
-function Body.walk_to(position)
+function Body.walk_to(position, radius)
   local state = crew()
   local body = Body.get()
   if not body then return end
@@ -159,11 +159,16 @@ function Body.walk_to(position)
     bounding_box = prototypes.entity["character"].collision_box,
     collision_mask = prototypes.entity["character"].collision_mask,
     start = body.position,
+    -- The body stands at the start and collides with its own mask; without
+    -- this the pathfinder reports no path at all and Crew walks blind.
+    entity_to_ignore = body,
     goal = goal,
     force = body.force,
     -- Generous: a shoreline goal is often a tile the character cannot stand on,
     -- and a path that ends near it is exactly as useful.
-    radius = 6,
+    -- Callers that must end within reach (mining) pass a tight radius: with 6,
+    -- a path can "arrive" on the wrong side of a wall 4 tiles from the ore.
+    radius = radius or 6,
     -- Straight-line preference draws routes through whatever happens to be in
     -- the way, which in a forest is trees. Resolution is the bigger one: a
     -- negative modifier coarsens the grid below one tile per cell, and the gaps
@@ -179,6 +184,7 @@ script.on_event(defines.events.on_script_path_request_finished, function(event)
   if state.path_request ~= event.id then return end
   state.path_request = nil
   if event.try_again_later then
+    state.path_result = "try again later"
     -- Steering straight at the goal is the fallback, and it is the one that
     -- walks into things. Clear the throttle so the next tick asks again rather
     -- than steering blind for the full retry window.
@@ -188,6 +194,7 @@ script.on_event(defines.events.on_script_path_request_finished, function(event)
   end
   state.path = event.path
   state.path_step = 1
+  state.path_result = event.path and ("found " .. #event.path) or "no path"
 end)
 
 function Body.follow(player)
@@ -262,7 +269,9 @@ local function waypoint(state, body)
     return nil
   end
   local dx, dy = body.position.x - step.position.x, body.position.y - step.position.y
-  if math.sqrt(dx * dx + dy * dy) <= 1 then
+  -- Tight enough that the body does not cut a corner into the obstacle the
+  -- path was routed around; 8-way steering overshoots a looser radius.
+  if math.sqrt(dx * dx + dy * dy) <= 0.5 then
     state.path_step = state.path_step + 1
     return waypoint(state, body)
   end
