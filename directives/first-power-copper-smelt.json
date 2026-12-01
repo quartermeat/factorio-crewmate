@@ -1,0 +1,217 @@
+{
+  "name": "first-power-copper-smelt",
+  "title": "Smelt copper for first power",
+  "description": "Smelt the copper plates needed for electronics and the first laboratory.",
+  "parameters": {
+    "ore": {
+      "default": "copper-ore",
+      "description": "what goes in the furnace"
+    },
+    "plate": {
+      "default": "copper-plate",
+      "description": "what comes out of it"
+    },
+    "count": {
+      "default": 25,
+      "description": "how many plates to end up carrying"
+    },
+    "fuel": {
+      "default": "coal",
+      "description": "what to burn"
+    },
+    "fuel_count": {
+      "default": 20,
+      "description": "fuel to dig per trip"
+    },
+    "reach": {
+      "default": 512,
+      "description": "how far to look for the ore and the fuel"
+    },
+    "half": {
+      "default": 12,
+      "description": "ore per oven per pass -- half the batch, so the second oven gets the other half"
+    },
+    "batch": {
+      "default": 25,
+      "description": "ore to dig and load per trip"
+    },
+    "loop": {
+      "default": "first-power-copper",
+      "description": "label used when this smelt is included more than once"
+    }
+  },
+  "steps": [
+    {
+      "do": "say",
+      "message": "plates come out of a furnace, not my hands."
+    },
+    {
+      "do": "make",
+      "item": "stone-furnace",
+      "count": 1,
+      "radius": "$reach",
+      "when": {
+        "carrying": {
+          "item": "stone-furnace",
+          "less_than": 1
+        },
+        "exists": {
+          "entity": "stone-furnace",
+          "within": "$reach",
+          "at_most": 0
+        }
+      }
+    },
+    {
+      "do": "place",
+      "entity": "stone-furnace",
+      "near": "body",
+      "when": {
+        "exists": {
+          "entity": "stone-furnace",
+          "within": "$reach",
+          "at_most": 0
+        }
+      }
+    },
+    {
+      "do": "label",
+      "name": "$loop"
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "$fuel",
+        "kind": "name",
+        "amount": "$fuel_count",
+        "reach": "$reach"
+      },
+      "when": {
+        "carrying": {
+          "item": "$fuel",
+          "less_than": "$fuel_count"
+        },
+        "machine": {
+          "entity": "stone-furnace",
+          "item": "$fuel",
+          "within": "$reach",
+          "at_most": 3
+        }
+      }
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "$ore",
+        "kind": "name",
+        "amount": "$batch",
+        "reach": "$reach"
+      },
+      "when": {
+        "carrying": {
+          "item": "$ore",
+          "less_than": "$batch"
+        },
+        "machine": {
+          "entity": "stone-furnace",
+          "item": "$ore",
+          "within": "$reach",
+          "at_most": 3
+        }
+      }
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "$fuel",
+      "count": 10,
+      "radius": "$reach",
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "$ore",
+      "count": "$half",
+      "radius": "$reach",
+      "optional": true
+    },
+    {
+      "do": "say",
+      "message": "while that smelts, a second furnace."
+    },
+    {
+      "do": "make",
+      "item": "stone-furnace",
+      "count": 1,
+      "radius": "$reach",
+      "when": {
+        "carrying": {
+          "item": "stone-furnace",
+          "less_than": 1
+        },
+        "exists": {
+          "entity": "stone-furnace",
+          "within": "$reach",
+          "at_most": 1
+        }
+      },
+      "optional": true
+    },
+    {
+      "do": "place",
+      "entity": "stone-furnace",
+      "near": "body",
+      "when": {
+        "exists": {
+          "entity": "stone-furnace",
+          "within": "$reach",
+          "at_most": 1
+        }
+      },
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "$fuel",
+      "count": 10,
+      "radius": "$reach",
+      "optional": true
+    },
+    {
+      "do": "insert",
+      "into": "stone-furnace",
+      "item": "$ore",
+      "count": "$half",
+      "radius": "$reach",
+      "optional": true
+    },
+    {
+      "do": "wait",
+      "ticks": 180
+    },
+    {
+      "do": "take",
+      "from": "stone-furnace",
+      "optional": true
+    },
+    {
+      "do": "jump",
+      "to": "$loop",
+      "limit": 400,
+      "when": {
+        "carrying": {
+          "item": "$plate",
+          "less_than": "$count"
+        }
+      }
+    },
+    {
+      "do": "say",
+      "message": "plates are done."
+    }
+  ]
+}

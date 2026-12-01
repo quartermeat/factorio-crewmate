@@ -1,0 +1,140 @@
+{
+  "name": "first-power",
+  "title": "First steam power and laboratory",
+  "description": "From a fresh start, smelt the iron and copper that unlock steam power and electronics, craft one steam block and a lab, place them on a suitable shore, fuel the boiler, and put starter science in the lab.",
+  "blueprint": "0eNp90e1ugyAUBuBbMec3Nkqlc15Ab2JZFtTTjoSvAG5rDPc+sKlbVtefHDgPcN4ZejmhdUIH6GYQg9EeupcZvDhrLnNNc4XQgeQ9RAJCj/gFXR1fCaAOIgi8NiyLy5ueVI8uHSC3Rq+4lCVKHIITQ2mNRCBgjU+9RucbstfsGIELdLTdsRjJnUd/vIBclajPQj+C9lWCCIzCpYuX/WaD3a9sb4RMlXuw/Yer6YbXrJ45nfy7cVjaSdkt9vZO+hduN1xGfufwYHyHPL6UjQio8q/WdEnuxJQoHIXzobDmE13B9VhcxQ90fgHZgT6zhrKqok9V3cb4DVplsNk=",
+  "align": "offshore-pump",
+  "parameters": {
+    "reach": {
+      "default": 512,
+      "description": "how far to look for ore, wood and fuel"
+    },
+    "shore": {
+      "default": 160,
+      "description": "how far from Crew to look for a suitable shore"
+    }
+  },
+  "steps": [
+    {
+      "do": "say",
+      "message": "Starting with iron and copper plates to unlock steam power and electronics."
+    },
+    {
+      "do": "include",
+      "directive": "smelt",
+      "parameters": {
+        "ore": "iron-ore",
+        "plate": "iron-plate",
+        "count": 100,
+        "reach": "$reach",
+        "loop": "first-power-iron"
+      }
+    },
+    {
+      "do": "include",
+      "directive": "first-power-copper-smelt",
+      "parameters": {
+        "ore": "copper-ore",
+        "plate": "copper-plate",
+        "count": 25,
+        "reach": "$reach",
+        "loop": "first-power-copper"
+      }
+    },
+    {
+      "do": "make",
+      "item": "offshore-pump",
+      "count": 1,
+      "radius": "$reach"
+    },
+    {
+      "do": "make",
+      "item": "boiler",
+      "count": 1,
+      "radius": "$reach"
+    },
+    {
+      "do": "make",
+      "item": "steam-engine",
+      "count": 1,
+      "radius": "$reach"
+    },
+    {
+      "do": "make",
+      "item": "small-electric-pole",
+      "count": 1,
+      "radius": "$reach"
+    },
+    {
+      "do": "make",
+      "item": "lab",
+      "count": 1,
+      "radius": "$reach"
+    },
+    {
+      "do": "wait",
+      "ticks": 120
+    },
+    {
+      "do": "make",
+      "item": "automation-science-pack",
+      "count": 5,
+      "radius": "$reach"
+    },
+    {
+      "do": "include",
+      "directive": "gather",
+      "parameters": {
+        "resource": "coal",
+        "kind": "name",
+        "amount": 50,
+        "reach": "$reach"
+      }
+    },
+    {
+      "do": "find_site",
+      "what": "pump_spot",
+      "radius": "$shore",
+      "as": "shore"
+    },
+    {
+      "do": "say",
+      "message": "Materials are ready. Marking a steam block and lab on a shore that fits the full layout."
+    },
+    {
+      "do": "stamp",
+      "at": "shore",
+      "align": "offshore-pump",
+      "radius": 24
+    },
+    {
+      "do": "build_ghosts"
+    },
+    {
+      "do": "insert",
+      "into": "boiler",
+      "item": "coal",
+      "count": 50
+    },
+    {
+      "do": "insert",
+      "into": "lab",
+      "item": "automation-science-pack",
+      "count": 5
+    },
+    {
+      "do": "wait",
+      "ticks": 600
+    },
+    {
+      "do": "check_power",
+      "from": "steam-engine",
+      "to": "lab",
+      "search": 64
+    },
+    {
+      "do": "say",
+      "message": "The lab is wired and stocked for the research you queue."
+    }
+  ]
+}

@@ -34,6 +34,10 @@
     "batch": {
       "default": 25,
       "description": "ore to dig and load per trip"
+    },
+    "loop": {
+      "default": "smelting",
+      "description": "label used when this smelt is included more than once"
     }
   },
   "steps": [
@@ -42,24 +46,26 @@
       "message": "plates come out of a furnace, not my hands."
     },
     {
-      "do": "include",
-      "directive": "build",
-      "parameters": {
-        "item": "stone-furnace",
-        "count": 1,
-        "reach": "$reach"
-      },
+      "do": "make",
+      "item": "stone-furnace",
+      "count": 1,
+      "radius": "$reach",
       "when": {
-        "exists": {
-          "entity": "stone-furnace",
-          "within": 24,
-          "at_most": 0
-        }
+        "carrying": {"item": "stone-furnace", "less_than": 1},
+        "exists": {"entity": "stone-furnace", "within": "$reach", "at_most": 0}
+      }
+    },
+    {
+      "do": "place",
+      "entity": "stone-furnace",
+      "near": "body",
+      "when": {
+        "exists": {"entity": "stone-furnace", "within": "$reach", "at_most": 0}
       }
     },
     {
       "do": "label",
-      "name": "smelting"
+      "name": "$loop"
     },
     {
       "do": "include",
@@ -78,7 +84,7 @@
         "machine": {
           "entity": "stone-furnace",
           "item": "$fuel",
-          "within": 24,
+          "within": "$reach",
           "at_most": 3
         }
       }
@@ -100,7 +106,7 @@
         "machine": {
           "entity": "stone-furnace",
           "item": "$ore",
-          "within": 24,
+          "within": "$reach",
           "at_most": 3
         }
       }
@@ -110,6 +116,7 @@
       "into": "stone-furnace",
       "item": "$fuel",
       "count": 10,
+      "radius": "$reach",
       "optional": true
     },
     {
@@ -117,6 +124,7 @@
       "into": "stone-furnace",
       "item": "$ore",
       "count": "$half",
+      "radius": "$reach",
       "optional": true
     },
     {
@@ -124,19 +132,22 @@
       "message": "while that smelts, a second furnace."
     },
     {
-      "do": "include",
-      "directive": "build",
-      "parameters": {
-        "item": "stone-furnace",
-        "count": 1,
-        "reach": "$reach"
-      },
+      "do": "make",
+      "item": "stone-furnace",
+      "count": 1,
+      "radius": "$reach",
       "when": {
-        "exists": {
-          "entity": "stone-furnace",
-          "within": 24,
-          "at_most": 1
-        }
+        "carrying": {"item": "stone-furnace", "less_than": 1},
+        "exists": {"entity": "stone-furnace", "within": "$reach", "at_most": 1}
+      },
+      "optional": true
+    },
+    {
+      "do": "place",
+      "entity": "stone-furnace",
+      "near": "body",
+      "when": {
+        "exists": {"entity": "stone-furnace", "within": "$reach", "at_most": 1}
       },
       "optional": true
     },
@@ -145,6 +156,7 @@
       "into": "stone-furnace",
       "item": "$fuel",
       "count": 10,
+      "radius": "$reach",
       "optional": true
     },
     {
@@ -152,6 +164,7 @@
       "into": "stone-furnace",
       "item": "$ore",
       "count": "$half",
+      "radius": "$reach",
       "optional": true
     },
     {
@@ -165,7 +178,7 @@
     },
     {
       "do": "jump",
-      "to": "smelting",
+      "to": "$loop",
       "limit": 400,
       "when": {
         "carrying": {
