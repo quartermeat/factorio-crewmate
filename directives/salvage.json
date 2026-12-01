@@ -1,0 +1,14 @@
+{
+  "name": "salvage",
+  "title": "Salvage the crash site",
+  "description": "Walks among the crash-site wrecks, taking their contents into Crew's inventory and mining pieces that can be mined. Reports wrecks that cannot be reached or emptied.",
+  "parameters": {
+    "radius": {
+      "default": 64,
+      "description": "search radius around Crew's starting position"
+    }
+  },
+  "steps": [
+    {"do": "salvage", "radius": "$radius"}
+  ]
+}

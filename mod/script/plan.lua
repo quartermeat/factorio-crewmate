@@ -11,6 +11,7 @@ local Conditions = require("script.conditions")
 local Voice = require("script.voice")
 local Job = require("script.job")
 local Stash = require("script.stash")
+local Salvage = require("script.salvage")
 
 local Plan = {}
 
@@ -113,6 +114,19 @@ local function find_thing(plan, body, name, padding)
 end
 
 local HANDLERS = {}
+
+HANDLERS.salvage = function(plan, body, step)
+  local outcome, detail = Salvage.tick(body, plan, step)
+  if outcome == "working" then return end
+  if outcome == "error" then return fail(plan, detail) end
+  record(plan, outcome, detail)
+  if outcome == "started" then
+    announce("salvaging the crash site -- " .. detail .. ".", "goal", "salvage")
+  elseif outcome == "done" then
+    announce(detail .. ".", "milestone")
+    advance(plan)
+  end
+end
 
 HANDLERS.shared_chest_place = function(plan, body, step)
   local state, value = Stash.place(body, step)
