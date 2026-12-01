@@ -79,10 +79,18 @@ local function inventory_of(entity)
   return contents
 end
 
-local function top_flows(counts, limit)
+-- Factorio's flow statistics name things from the statistics' point of view:
+-- input_counts is what was PRODUCED and output_counts is what was CONSUMED.
+-- Those dictionaries are lifetime totals, so the last minute comes from
+-- get_flow_count at one-minute precision, for every item ever seen.
+local function top_flows(stats, category, limit)
+  local seen = category == "input" and stats.input_counts or stats.output_counts
   local items = {}
-  for name, count in pairs(counts) do
-    items[#items + 1] = {name = name, count = count}
+  for name in pairs(seen) do
+    local count = stats.get_flow_count{name = name, category = category,
+      precision_index = defines.flow_precision_index.one_minute, count = true}
+    count = math.floor(count + 0.5)
+    if count > 0 then items[#items + 1] = {name = name, count = count} end
   end
   table.sort(items, function(a, b) return a.count > b.count end)
   local top = {}
@@ -161,8 +169,8 @@ function Senses.status()
     players = players,
     research = research,
     pollution = math.floor(surface.get_total_pollution()),
-    produced_last_minute = top_flows(items.output_counts, 12),
-    consumed_last_minute = top_flows(items.input_counts, 12),
+    produced_last_minute = top_flows(items, "input", 12),
+    consumed_last_minute = top_flows(items, "output", 12),
     machines = troubles(surface, force),
     platforms = (function()
       local list = {}
