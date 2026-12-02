@@ -90,10 +90,10 @@ run)
             touch "$pilot/session-started"
             prompt=$(cat "$repo/docs/PILOT.md")
             (cd "$pilot" && PATH="$pilot/bin:$PATH" codex exec --json --skip-git-repo-check \
-                -s workspace-write -c sandbox_workspace_write.network_access=true "$prompt") > "$log" 2>&1 || true
+                -s workspace-write -c sandbox_mode=\"workspace-write\" -c sandbox_workspace_write.network_access=true -c "sandbox_workspace_write.writable_roots=[\"$pilot\"]" "$prompt") > "$log" 2>&1 || true
         else
             (cd "$pilot" && PATH="$pilot/bin:$PATH" codex exec resume --last --json --skip-git-repo-check \
-                -c sandbox_workspace_write.network_access=true \
+                -c sandbox_mode=\"workspace-write\" -c sandbox_workspace_write.network_access=true -c "sandbox_workspace_write.writable_roots=[\"$pilot\"]" \
                 "Continue playing per docs/PILOT.md (re-read it and journal.md). Do not stop until the game is won.") > "$log" 2>&1 || true
         fi
         if rcon_call exec '/sc rcon.print(tostring(game.finished or game.finished_but_continuing))' 2>/dev/null | grep -q true; then
@@ -115,10 +115,10 @@ run-mate)
             touch "$pilot/mate/session-started"
             prompt=$(cat "$repo/docs/PILOT-MATE.md")
             (cd "$pilot/mate" && PATH="$pilot/bin:$PATH" codex exec --json --skip-git-repo-check \
-                -s workspace-write -c sandbox_workspace_write.network_access=true "$prompt") > "$log" 2>&1 || true
+                -s workspace-write -c sandbox_mode=\"workspace-write\" -c sandbox_workspace_write.network_access=true -c "sandbox_workspace_write.writable_roots=[\"$pilot\"]" "$prompt") > "$log" 2>&1 || true
         else
             (cd "$pilot/mate" && PATH="$pilot/bin:$PATH" codex exec resume --last --json --skip-git-repo-check \
-                -c sandbox_workspace_write.network_access=true \
+                -c sandbox_mode=\"workspace-write\" -c sandbox_workspace_write.network_access=true -c "sandbox_workspace_write.writable_roots=[\"$pilot\"]" \
                 "Continue as Mate per docs/PILOT-MATE.md. Read ../journal.md and ../mailbox.md. Keep playing until victory or STOP-MATE.") > "$log" 2>&1 || true
         fi
         if [[ $(wc -l < "$log") -lt 20 ]]; then sleep 600; else sleep 10; fi
