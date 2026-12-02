@@ -394,6 +394,15 @@ local function target_of(plan, body, step)
   -- Feed the hungriest, not the closest: filling the near oven again while the
   -- far one stands empty is how a second furnace ends up decorative.
   local candidates = body.surface.find_entities_filtered{name = step.into, area = site, force = body.force}
+  -- Coordinates given by the caller name one machine: fill that one or none.
+  -- Choosing "the hungriest iron-chest" instead once poured 499 coal into the
+  -- plastic chest feeding the circuit assemblers.
+  if step.pinned then
+    local there = body.surface.find_entities_filtered{
+      name = step.into, position = {x = step.pinned.x, y = step.pinned.y}, radius = 1.5, force = body.force,
+    }
+    return there[1] and there[1].position or nil
+  end
   -- A machine without power is not worth feeding while one with power waits.
   local working = {}
   for _, candidate in pairs(candidates) do
@@ -571,6 +580,11 @@ HANDLERS.loot_corpse = function(plan, body, step)
 end
 
 HANDLERS.insert = function(plan, body, step)
+  -- Remember whether the caller gave coordinates before this handler writes its
+  -- own choice into step.x/step.y (a looping directive revisits the same step).
+  if step.pinned == nil then
+    step.pinned = (step.into and step.x and step.y) and {x = tonumber(step.x), y = tonumber(step.y)} or false
+  end
   local position = target_of(plan, body, step)
   if not position then
     -- Walking to a far ore patch puts the furnace outside the search box, and
@@ -579,6 +593,9 @@ HANDLERS.insert = function(plan, body, step)
       record(plan, "skipped", "no " .. tostring(step.into) .. " within reach of here")
       advance(plan)
       return
+    end
+    if step.pinned then
+      return fail(plan, string.format("there is no %s at %.1f,%.1f to fill", tostring(step.into), step.pinned.x, step.pinned.y))
     end
     return fail(plan, "there is no " .. tostring(step.into) .. " here to fill")
   end
