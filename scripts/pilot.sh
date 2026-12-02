@@ -7,6 +7,7 @@
 #   scripts/pilot.sh restart reload the same pilot world on the current code (mod
 #                            edits, new verbs), backing up the save first
 #   scripts/pilot.sh run     keep a Codex session playing until victory or STOP
+#   PILOT_AGENT=claude scripts/pilot.sh run|run-mate   Claude pilots (usage-limit fallback)
 #   scripts/pilot.sh status  pilot state, last actions, hand-craft ledger
 #
 # Recording: $pilot/actions.jsonl (every crew command, args, exit, output size),
@@ -31,6 +32,8 @@ write_shim() {
 #!/usr/bin/env bash
 # Recorded entry point for the $body pilot.
 set -o pipefail
+# "BODY wait N": pause N seconds (max 300) between polls while plans run in game time.
+if [[ \${1:-} == wait ]]; then sleep "\$(( \${2:-60} > 300 ? 300 : \${2:-60} ))"; exit 0; fi
 log="$pilot/actions.jsonl"
 out=\$(CREWMATE_RCON_PASSWORD=\$(cat "$state/rcon-password") "$binary" -rcon $rcon -body $body -directives "$repo/directives" "\$@" 2>&1); code=\$?
 python3 -c 'import json,sys,time; print(json.dumps({"t":time.strftime("%Y-%m-%dT%H:%M:%S%z"),"body":sys.argv[1],"args":sys.argv[2:-2],"exit":int(sys.argv[-2]),"bytes":len(sys.argv[-1]),"head":sys.argv[-1][:400]}))' "$body" "\$@" "\$code" "\$out" >> "\$log"
@@ -39,6 +42,32 @@ exit \$code
 EOF
     chmod +x "$pilot/bin/$body"
     done
+}
+
+# drive DIR MARKER BRIEF CONTINUE LOG: one pilot session, by Codex (default) or
+# Claude (PILOT_AGENT=claude, the usage-limit fallback). Each agent keeps its own
+# session marker so a switch starts fresh from the brief, the journal and the mailbox.
+agent=${PILOT_AGENT:-codex}
+drive() {
+    local dir=$1 marker=$2 brief=$3 cont=$4 log=$5 first=0
+    if [[ ! -f "$dir/$marker-$agent" ]]; then touch "$dir/$marker-$agent"; first=1; fi
+    if [[ $agent == claude ]]; then
+        local prompt=$cont
+        [[ $first -eq 1 ]] && prompt="$(cat "$brief")
+
+You take over this body from an earlier pilot whose run stopped. Read the journal and mailbox first, then continue. Use \`crew wait 60\` (or \`mate wait 60\`) to pause between polls."
+        local resume=(); [[ $first -eq 0 ]] && resume=(--continue)
+        (cd "$dir" && PATH="$pilot/bin:$PATH" claude -p "${resume[@]}" --model "${PILOT_MODEL:-sonnet}" \
+            --output-format stream-json --verbose --add-dir "$pilot" "$repo" \
+            --allowedTools "Bash(crew:*)" "Bash(mate:*)" "Bash(cat:*)" "Bash(tail:*)" "Bash(head:*)" "Bash(grep:*)" "Bash(date:*)" "Bash(wc:*)" Read Write Edit Grep Glob -- \
+            "$prompt") > "$log" 2>&1 || true
+    elif [[ $first -eq 1 ]]; then
+        (cd "$dir" && PATH="$pilot/bin:$PATH" codex exec --json --skip-git-repo-check \
+            -s workspace-write -c sandbox_mode=\"workspace-write\" -c sandbox_workspace_write.network_access=true -c "sandbox_workspace_write.writable_roots=[\"$pilot\"]" "$(cat "$brief")") > "$log" 2>&1 || true
+    else
+        (cd "$dir" && PATH="$pilot/bin:$PATH" codex exec resume --last --json --skip-git-repo-check \
+            -c sandbox_mode=\"workspace-write\" -c sandbox_workspace_write.network_access=true -c "sandbox_workspace_write.writable_roots=[\"$pilot\"]" "$cont") > "$log" 2>&1 || true
+    fi
 }
 
 case ${1:-} in
@@ -86,16 +115,8 @@ run)
     while [[ ! -f "$pilot/STOP" ]]; do
         n=$((n + 1))
         log="$pilot/sessions/$(date +%Y%m%d-%H%M%S)-$n.jsonl"
-        if [[ $n -eq 1 && ! -f "$pilot/session-started" ]]; then
-            touch "$pilot/session-started"
-            prompt=$(cat "$repo/docs/PILOT.md")
-            (cd "$pilot" && PATH="$pilot/bin:$PATH" codex exec --json --skip-git-repo-check \
-                -s workspace-write -c sandbox_mode=\"workspace-write\" -c sandbox_workspace_write.network_access=true -c "sandbox_workspace_write.writable_roots=[\"$pilot\"]" "$prompt") > "$log" 2>&1 || true
-        else
-            (cd "$pilot" && PATH="$pilot/bin:$PATH" codex exec resume --last --json --skip-git-repo-check \
-                -c sandbox_mode=\"workspace-write\" -c sandbox_workspace_write.network_access=true -c "sandbox_workspace_write.writable_roots=[\"$pilot\"]" \
-                "Continue playing per docs/PILOT.md (re-read it and journal.md). Do not stop until the game is won.") > "$log" 2>&1 || true
-        fi
+        drive "$pilot" session-started "$repo/docs/PILOT.md" \
+            "Continue playing per docs/PILOT.md (re-read it, journal.md and mailbox.md). Do not stop until the game is won." "$log"
         if rcon_call exec '/sc rcon.print(tostring(game.finished or game.finished_but_continuing))' 2>/dev/null | grep -q true; then
             echo "victory" > "$pilot/RESULT"; break
         fi
@@ -111,16 +132,8 @@ run-mate)
     while [[ ! -f "$pilot/STOP-MATE" && ! -f "$pilot/STOP" ]]; do
         n=$((n + 1))
         log="$pilot/sessions/mate-$(date +%Y%m%d-%H%M%S)-$n.jsonl"
-        if [[ $n -eq 1 && ! -f "$pilot/mate/session-started" ]]; then
-            touch "$pilot/mate/session-started"
-            prompt=$(cat "$repo/docs/PILOT-MATE.md")
-            (cd "$pilot/mate" && PATH="$pilot/bin:$PATH" codex exec --json --skip-git-repo-check \
-                -s workspace-write -c sandbox_mode=\"workspace-write\" -c sandbox_workspace_write.network_access=true -c "sandbox_workspace_write.writable_roots=[\"$pilot\"]" "$prompt") > "$log" 2>&1 || true
-        else
-            (cd "$pilot/mate" && PATH="$pilot/bin:$PATH" codex exec resume --last --json --skip-git-repo-check \
-                -c sandbox_mode=\"workspace-write\" -c sandbox_workspace_write.network_access=true -c "sandbox_workspace_write.writable_roots=[\"$pilot\"]" \
-                "Continue as Mate per docs/PILOT-MATE.md. Read ../journal.md and ../mailbox.md. Keep playing until victory or STOP-MATE.") > "$log" 2>&1 || true
-        fi
+        drive "$pilot/mate" session-started "$repo/docs/PILOT-MATE.md" \
+            "Continue as Mate per docs/PILOT-MATE.md. Read ../journal.md and ../mailbox.md. Keep playing until victory or STOP-MATE." "$log"
         if [[ $(wc -l < "$log") -lt 20 ]]; then sleep 600; else sleep 10; fi
     done
     ;;
