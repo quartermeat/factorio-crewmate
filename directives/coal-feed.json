@@ -27,7 +27,7 @@
     },
     "pole": {
       "default": "small-electric-pole",
-      "description": "pole for the drill row and the run from steam (spacing 7)"
+      "description": "pole for the drill row and the run from steam (spacing 4)"
     },
     "iron": {
       "default": 800,

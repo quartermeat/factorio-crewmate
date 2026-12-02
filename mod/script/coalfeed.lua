@@ -8,16 +8,11 @@ local function distance2(a, b)
   return (a.x - b.x) ^ 2 + (a.y - b.y) ^ 2
 end
 
-local function inside(box, point)
-  return point.x >= box.left_top.x and point.x <= box.right_bottom.x
-    and point.y >= box.left_top.y and point.y <= box.right_bottom.y
-end
-
 local function feeding_inserter(body, boiler)
   for _, arm in ipairs(body.surface.find_entities_filtered{
     type = "inserter", position = boiler.position, radius = 5, force = body.force,
   }) do
-    if inside(boiler.bounding_box, arm.drop_position)
+    if arm.drop_target == boiler
       and body.surface.count_entities_filtered{
         type = "transport-belt", position = arm.pickup_position, radius = 0.55,
         force = body.force,
@@ -86,8 +81,8 @@ function Coalfeed.scan(body, plan, step)
     belt = "transport-belt", inserter = "inserter",
   })
   if not route then return nil, err end
-  -- belt_line places its route outside the boiler, but its generic inserter
-  -- orientation points away from the receiving machine. Face the arm inward.
+  -- Confirm the route marked its receiving inserter. belt_line already faces
+  -- that inserter into the boiler; rotating it reverses pickup and drop.
   local entry, entry_gap
   for _, candidate in ipairs(body.surface.find_entities_filtered{
     name = "entity-ghost", position = boiler.position, radius = 4, force = body.force,
@@ -98,19 +93,18 @@ function Coalfeed.scan(body, plan, step)
     end
   end
   if not entry then return nil, "belt route did not mark a boiler inserter" end
-  entry.direction = (entry.direction + 8) % 16
   local run = Works.pole_line(body, {
     from = pole.position, to = row.poles[1] or row.machines[1],
-    pole = step.pole or "medium-electric-pole", spacing = 7,
+    pole = step.pole or "medium-electric-pole", spacing = 4, reach = 7,
   })
-  if run.poles == 0 and distance2(pole.position, row.machines[1]) > 9 ^ 2 then
+  if run.poles == 0 and distance2(pole.position, row.poles[1] or row.machines[1]) > 7 ^ 2 then
     return nil, "could not mark a pole run from steam to the coal drills"
   end
 
   local key = tostring(boiler.unit_number)
   plan.coalfeed_target = {unit_number = boiler.unit_number,
     position = {x = boiler.position.x, y = boiler.position.y},
-    network = pole.electric_network_id, drills = row.machines}
+    drills = row.machines}
   plan.anchor = plan.coalfeed_target.position
   plan.site = nil
   plan.marks = plan.marks or {}
@@ -130,7 +124,7 @@ function Coalfeed.scan(body, plan, step)
     minimum = 1, targets = {{at = "coalfeed_boiler", name = "boiler"}}}
   additions[#additions + 1] = {["do"] = "power_link", radius = tonumber(step.radius) or 256,
     types = {"mining-drill", "inserter"}}
-  additions[#additions + 1] = {["do"] = "coal_feed_verify", ticks = tonumber(step.verify_ticks) or 1800,
+  additions[#additions + 1] = {["do"] = "coal_feed_verify", ticks = tonumber(step.verify_ticks) or (3600 + 40 * (lane_belts + route.belts)),
     radius = tonumber(step.radius) or 256}
   additions[#additions + 1] = {["do"] = "coal_feed_scan", radius = step.radius, reach = step.reach,
     drills = step.drills, pole = step.pole, belt_limit = step.belt_limit,
@@ -155,7 +149,8 @@ function Coalfeed.verify(body, plan, step)
     if candidate.unit_number == chosen.unit_number then boiler = candidate break end
   end
   if not boiler then return nil, "coal-feed boiler disappeared" end
-  if not feeding_inserter(body, boiler) then return nil, "boiler has no belt-fed inserter" end
+  local arm = feeding_inserter(body, boiler)
+  if not arm then return nil, "boiler has no belt-fed inserter" end
   local fuel = boiler.get_fuel_inventory()
   local count = fuel and fuel.get_item_count("coal") or 0
   local state = plan.coalfeed_verify
@@ -164,11 +159,14 @@ function Coalfeed.verify(body, plan, step)
     plan.coalfeed_verify = state
   end
   local engine_powered = false
+  local engine_networks = {}
   for _, engine in ipairs(body.surface.find_entities_filtered{
     name = "steam-engine", position = boiler.position, radius = 32, force = body.force,
   }) do
-    if engine.electric_network_id == chosen.network
-      and engine.energy_generated_last_tick > 0 then engine_powered = true break end
+    if engine.electric_network_id then
+      engine_networks[engine.electric_network_id] = true
+      if engine.energy_generated_last_tick > 0 then engine_powered = true end
+    end
   end
   local powered_drills = 0
   for _, position in ipairs(chosen.drills) do
@@ -176,11 +174,26 @@ function Coalfeed.verify(body, plan, step)
       name = "electric-mining-drill", position = position, radius = 0.5,
       force = body.force, limit = 1,
     }[1]
-    if drill and drill.electric_network_id == chosen.network then
+    if drill and drill.electric_network_id and engine_networks[drill.electric_network_id] then
       powered_drills = powered_drills + 1
     end
   end
   if count > state.minimum then state.refilled = true end
+  -- A full boiler stops the arm: holding belt coal while it waits for room is
+  -- as good a proof of the feed as a rising count (which an idle grid never shows).
+  local held = arm.held_stack and arm.held_stack.valid_for_read and arm.held_stack.count or 0
+  local belt_coal = 0
+  for _, belt in ipairs(body.surface.find_entities_filtered{
+    type = "transport-belt", position = arm.pickup_position, radius = 0.55, force = body.force,
+  }) do
+    for line = 1, belt.get_max_transport_line_index() do
+      belt_coal = belt_coal + belt.get_transport_line(line).get_item_count("coal")
+    end
+  end
+  state.held, state.belt_coal, state.arm_status = held, belt_coal, arm.status
+  if arm.status == defines.entity_status.waiting_for_space_in_destination and (held > 0 or belt_coal > 0) then
+    state.refilled = true
+  end
   if count < state.minimum then state.minimum = count end
   if engine_powered then state.generated = true end
   if state.refilled and state.generated and powered_drills >= 2
@@ -189,8 +202,8 @@ function Coalfeed.verify(body, plan, step)
     return "done", string.format("boiler refilled by belt; %d powered drills and steam output", powered_drills)
   end
   if game.tick - state.started >= (tonumber(step.ticks) or 1800) then
-    return nil, string.format("coal feed unverified: minimum fuel %d, now %d, %d powered drills, engine output %s",
-      state.minimum, count, powered_drills, tostring(state.generated))
+    return nil, string.format("coal feed unverified: minimum fuel %d, now %d, %d powered drills, engine output %s, arm status %s holding %d, belt coal at pickup %d",
+      state.minimum, count, powered_drills, tostring(state.generated), tostring(state.arm_status), state.held or 0, state.belt_coal or 0)
   end
   return "waiting"
 end

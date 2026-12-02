@@ -67,6 +67,19 @@ func TestCoalFeedIntegration(t *testing.T) {
 				break
 			}
 			if status.State != "running" {
+				if name == "coal-feed" {
+					detail, detailErr := game.client.Exec(`/sc local s=game.surfaces.nauvis local f=game.forces.player ` +
+						`local out={boilers={},inserters={},poles={},drills={},engines={},belt_count=0,ghosts={}} ` +
+						`for _,e in ipairs(s.find_entities_filtered{force=f,name="boiler"}) do out.boilers[#out.boilers+1]={position=e.position,box=e.bounding_box} end ` +
+						`for _,e in ipairs(s.find_entities_filtered{force=f,type="inserter"}) do out.inserters[#out.inserters+1]={position=e.position,direction=e.direction,pickup=e.pickup_position,drop=e.drop_position,drop_target=e.drop_target and e.drop_target.name,pickup_target=e.pickup_target and e.pickup_target.name,status=e.status,network=e.electric_network_id} end ` +
+						`for _,e in ipairs(s.find_entities_filtered{force=f,type="electric-pole"}) do out.poles[#out.poles+1]={position=e.position,network=e.electric_network_id} end ` +
+						`for _,e in ipairs(s.find_entities_filtered{force=f,name="electric-mining-drill"}) do out.drills[#out.drills+1]={position=e.position,network=e.electric_network_id,status=e.status} end ` +
+						`for _,e in ipairs(s.find_entities_filtered{force=f,name="steam-engine"}) do out.engines[#out.engines+1]={position=e.position,network=e.electric_network_id,output=e.energy_generated_last_tick} end ` +
+						`out.belt_count=s.count_entities_filtered{force=f,name="transport-belt"} ` +
+						`for _,e in ipairs(s.find_entities_filtered{force=f,name="entity-ghost"}) do out.ghosts[#out.ghosts+1]={position=e.position,name=e.ghost_name,direction=e.direction} end ` +
+						`rcon.print(helpers.table_to_json(out))`)
+					t.Logf("coal-feed geometry: %s (query error: %v)", detail, detailErr)
+				}
 				t.Fatalf("%s stopped at %d/%d: %s; status=%s", name, status.Step, status.Steps, status.Error, raw)
 			}
 			time.Sleep(2 * time.Second)
@@ -86,13 +99,17 @@ func TestCoalFeedIntegration(t *testing.T) {
 		var status struct {
 			State string
 			Steps int
+			Log   []struct{ Outcome, Detail string }
 		}
 		if err := json.Unmarshal(raw, &status); err != nil {
 			t.Fatalf("rerun status %s: %v", raw, err)
 		}
 		if status.State == "done" {
-			if status.Steps != 2 {
-				t.Fatalf("coal-feed rerun planned more work: %s", raw)
+			// Plate top-ups may run again; a second feed for a fed boiler may not.
+			for _, entry := range status.Log {
+				if entry.Outcome == "planned" && strings.HasPrefix(entry.Detail, "boiler ") {
+					t.Fatalf("coal-feed rerun planned another feed: %s", raw)
+				}
 			}
 			break
 		}
