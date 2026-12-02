@@ -159,6 +159,12 @@ func TestRedScienceIntegration(t *testing.T) {
 // water and collision rules. The live campaign's map settings are untouched.
 func hostRedScienceWorld(t *testing.T) *Game {
 	t.Helper()
+	return hostSeededWorld(t, 20260912)
+}
+
+// hostSeededWorld is hostRedScienceWorld on a chosen map seed (peaceful).
+func hostSeededWorld(t *testing.T, seed int64) *Game {
+	t.Helper()
 	factorio := *executable
 	if _, err := os.Stat(factorio); err != nil {
 		t.Skipf("no Factorio at %s", factorio)
@@ -186,7 +192,7 @@ func hostRedScienceWorld(t *testing.T) *Game {
 		t.Fatal(err)
 	}
 	mapSettings := filepath.Join(work, "map-gen-settings.json")
-	if err := os.WriteFile(mapSettings, []byte(`{"seed":20260912,"peaceful_mode":true}`), 0o644); err != nil {
+	if err := os.WriteFile(mapSettings, []byte(fmt.Sprintf(`{"seed":%d,"peaceful_mode":true}`, seed)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	save := filepath.Join(work, "test.zip")

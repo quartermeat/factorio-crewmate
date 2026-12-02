@@ -785,8 +785,21 @@ HANDLERS.find_resource = function(plan, body, step)
   if not found then
     local attempts = tonumber(step.attempts) or 0
     if step.explore and attempts < (tonumber(step.max_explore) or 12) then
+      local leg = {["do"] = "explore", distance = step.explore, resource = step.resource}
+      if step.explore_pattern == "rings" then
+        -- Keep the search centred on the first failed lookup. Equal compass
+        -- legs from the current position otherwise return to the same ground.
+        step.search_origin = step.search_origin or {x = body.position.x, y = body.position.y}
+        local angle = (attempts % 8) * math.pi / 4
+        local radius = step.explore * (math.floor(attempts / 8) + 1)
+        leg.distance = radius
+        leg.target = {
+          x = step.search_origin.x + math.cos(angle) * radius,
+          y = step.search_origin.y + math.sin(angle) * radius,
+        }
+      end
       step.attempts = attempts + 1
-      table.insert(plan.steps, plan.index, {["do"] = "explore", distance = step.explore})
+      table.insert(plan.steps, plan.index, leg)
       record(plan, "searching", string.format("%s: exploring leg %d", step.resource, step.attempts))
       plan.step_started = game.tick
       return
@@ -1471,21 +1484,27 @@ HANDLERS.explore = function(plan, body, step)
 
   if not plan.explore_target then
     plan.explore_gap = nil
-    local least, least_count
-    for heading = 0, 7 do
-      local count = state.explored[heading] or 0
-      if not least_count or count < least_count then least, least_count = heading, count end
+    if step.target then
+      plan.explore_target = step.target
+      announce(string.format("looking for %s near %.0f,%.0f.",
+        step.resource or "resources", step.target.x, step.target.y), "goal", "explore")
+    else
+      local least, least_count
+      for heading = 0, 7 do
+        local count = state.explored[heading] or 0
+        if not least_count or count < least_count then least, least_count = heading, count end
+      end
+      state.explored[least] = (state.explored[least] or 0) + 1
+      local angle = least * math.pi / 4
+      plan.explore_target =
+      {
+        x = body.position.x + math.cos(angle) * distance,
+        y = body.position.y + math.sin(angle) * distance,
+      }
+      announce(string.format("having a look %.0f tiles %s.", distance,
+        ({"east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"})[least + 1]),
+        "goal", "explore")
     end
-    state.explored[least] = (state.explored[least] or 0) + 1
-    local angle = least * math.pi / 4
-    plan.explore_target =
-    {
-      x = body.position.x + math.cos(angle) * distance,
-      y = body.position.y + math.sin(angle) * distance,
-    }
-    announce(string.format("having a look %.0f tiles %s.", distance,
-      ({"east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"})[least + 1]),
-      "goal", "explore")
   end
 
   local dx, dy = body.position.x - plan.explore_target.x, body.position.y - plan.explore_target.y

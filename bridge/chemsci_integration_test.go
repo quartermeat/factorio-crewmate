@@ -51,14 +51,16 @@ func TestChemSciIntegration(t *testing.T) {
 	if os.Getenv("CREWMATE_INTEGRATION") == "" {
 		t.Skip("set CREWMATE_INTEGRATION=1")
 	}
-	game := hostRedScienceWorld(t)
+	// The live campaign seed: its crude oil lies about 330 tiles from spawn.
+	// Seed 20260912 has none within reach of a 1000-tile search.
+	game := hostSeededWorld(t, 3982612169)
 	if _, err := game.Call("summon", nil); err != nil {
 		t.Fatal(err)
 	}
 	setup := `/sc local f=game.forces.player ` +
 		`for _,name in ipairs{"automation","logistics","electronics","steam-power",` +
 		`"logistic-science-pack","electric-mining-drill","steel-processing",` +
-		`"oil-processing","plastics","sulfur-processing","automation-2",` +
+		`"oil-gathering","oil-processing","plastics","sulfur-processing","automation-2",` +
 		`"engine","advanced-circuit","chemical-science-pack"} do f.technologies[name].researched=true end ` +
 		`game.speed=20 rcon.print("ready")`
 	if reply, err := game.client.Exec(setup); err != nil || !strings.Contains(reply, "ready") {
@@ -91,7 +93,11 @@ func TestChemSciIntegration(t *testing.T) {
 				break
 			}
 			if status.State != "running" {
-				t.Fatalf("%s stopped at %d/%d: %s", name, status.Step, status.Steps, status.Error)
+				carrying, carryErr := game.Call("carrying", nil)
+				if carryErr != nil {
+					t.Fatalf("%s stopped at %d/%d: %s (carrying: %v)", name, status.Step, status.Steps, status.Error, carryErr)
+				}
+				t.Fatalf("%s stopped at %d/%d: %s; carrying=%s; plan=%s", name, status.Step, status.Steps, status.Error, carrying, raw)
 			}
 			if name == "science-block" {
 				red, green := false, false

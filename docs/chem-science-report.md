@@ -1,24 +1,20 @@
-# Chemical science worker report
+# Chemical science oil-search follow-up
 
 ## Changed files
 
-- `directives/oil-block.json`: oil extraction, refinery, plastic, sulfur, water, coal feed, power, and product checks.
-- `directives/chem-science.json`: assemblers, steel furnace, scripted ingredient supply, and blue-pack belt into the existing lab row.
-- `directives/chem-science-smelt.json`, `directives/chem-science-steel-smelt.json`: fair construction-material smelting.
-- `mod/script/plan.lua`, `mod/script/works.lua`: marked machine lookup, exact marked placement, belt pickup, fluid and item ghost routes, product check, fuel tending, and oil exploration retries.
-- `bridge/directive.go`: allowlist for those verbs.
-- `bridge/chemsci_integration_test.go`: directive compile assertions and a fresh-world test that changes only research states and speed in setup, then checks blue assembler production and blue-required research progress.
-- `docs/chem-science.md`: behavior, blueprint provenance, and verification instructions.
+- `directives/oil-block.json`: search for oil within 1,000 tiles, then request up to 40 outward exploration legs on five 300-tile-spaced rings. Widen downstream crude/water pipes, coal belt, coal search, ghost construction, and power linking for a distant well. Preserved the earlier shared-chest and inventory fix.
+- `docs/chem-science-lua.patch`: exact, unapplied patch for `mod/script/plan.lua`. The existing explore verb walks equal compass legs from Crew's current position and cycles near its starting point. The patch adds an optional ring target centred on the first failed resource lookup, while leaving ordinary exploration unchanged. It is required for the directive's `explore_pattern` field to work.
+- `bridge/chemsci_integration_test.go`: preserved the coordinator's `oil-gathering` research setup and the earlier diagnostic failure output.
+- `docs/chem-science.md`: document the search geometry, route reach, and verification state.
 
-## Checks and evidence
+## Checks
 
-- `cd bridge && go test ./...`: blocked in this sandbox. The suite's `httptest` listener receives `socket: operation not permitted`. An initial cached pass was not counted as verification. Using a writable Go cache reveals the listener denial.
-- `cd bridge && GOCACHE=/tmp/chemsci-go-cache go test -run ChemSciDirectivesCompile -count=1 -v`: pass.
-- Factorio 2.1.25 headless `--test-scenario` in `/tmp`: mod loaded; `fluid_link` marked 36 pipes between a pumpjack and refinery; `item_link` marked and Crew built 16 belts plus two inserters; `pickup_belt` moved a plate from a belt into Crew's inventory. A longer oil smoke run reached real ore mining and furnace output after fixing a fuel-step retry loop. These runs used disposable fixtures for focused verb checks, not the acceptance test.
+- `cd bridge && go test ./...`: pass.
+- `git apply --check docs/chem-science-lua.patch`: pass.
+- `git diff --check`: pass.
 
 ## Open
 
-- Run `cd bridge && CREWMATE_INTEGRATION=1 go test -timeout 100m -run ChemSciIntegration -v` on the host. No complete oil-to-blue playtest has passed in this sandbox.
-- Inspect any failure's step and status. In particular, validate oil-patch exploration, the water pipe run, boiler fuel during long crafting steps, the blue output route into the occupied lab row, and research progress on `processing-unit`.
-- The chemical-science machines use a scripted Crew supply loop. Crew must keep working for inputs to arrive; only the final blue-pack transfer is belt-fed. If the milestone requires all upstream inputs to flow through belts and inserters without Crew carrying them, this remains to be implemented.
-- The coordinator owns the versioned integration commit and matching mod-version bump with a server restart; neither was part of this worker's owned paths.
+- The coordinator must review and apply `docs/chem-science-lua.patch` in a separately owned Lua change. With the Lua file unchanged, the directive's ring pattern is ignored; increasing the leg count alone repeats the same area. The full acceptance goal therefore remains unverified.
+- Run `cd bridge && CREWMATE_INTEGRATION=1 go test -timeout 110m -run ChemSciIntegration -count=1 -v` on the host after applying the patch. The worker sandbox cannot start the local RCON listener. The last host run stopped after 12 exploration legs without finding crude oil; see `/home/quartermeat/.local/state/factorio-victory-epm/jobs/chemsci3/latest-run.log`.
+- The extended pipe, belt, and power reaches are based on the search bound; downstream production and blue-science research still need the host test.

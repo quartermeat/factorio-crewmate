@@ -21,6 +21,20 @@
       "message": "Preparing steel, oil extraction, and chemical plants. This will take a while."
     },
     {
+      "do": "shared_chest_place"
+    },
+    {
+      "do": "stash",
+      "keep": [
+        {"name": "coal", "count": 1500},
+        {"name": "iron-plate", "count": 1000},
+        {"name": "copper-plate", "count": 500},
+        {"name": "steel-plate", "count": 200},
+        {"name": "transport-belt", "count": 1000},
+        {"name": "small-electric-pole", "count": 200}
+      ]
+    },
+    {
       "do": "fuel_watch",
       "radius": 2048,
       "reach": 512,
@@ -106,9 +120,10 @@
     {
       "do": "find_resource",
       "resource": "crude-oil",
-      "radius": 512,
-      "explore": 180,
-      "max_explore": 12,
+      "radius": 1000,
+      "explore": 300,
+      "explore_pattern": "rings",
+      "max_explore": 40,
       "as": "oil_well"
     },
     {
@@ -175,7 +190,7 @@
       "to": "oil-refinery_1",
       "target": "oil-refinery",
       "target_index": 1,
-      "limit": 256
+      "limit": 512
     },
     {
       "do": "fluid_link",
@@ -225,13 +240,13 @@
       "to": "chemical-plant_2",
       "target": "chemical-plant",
       "target_index": 1,
-      "limit": 1024,
-      "search": 1024
+      "limit": 2048,
+      "search": 2048
     },
     {
       "do": "find_resource",
       "resource": "coal",
-      "radius": 512,
+      "radius": 1500,
       "as": "oil_coal"
     },
     {
@@ -257,13 +272,13 @@
       "from": "oil_coal_drill_lane_from",
       "to": "chemical-plant_1",
       "entity": "chemical-plant",
-      "limit": 512,
+      "limit": 2048,
       "auto_supply": true,
-      "search": 1024
+      "search": 2048
     },
     {
       "do": "power_link",
-      "radius": 1024,
+      "radius": 2048,
       "reach": 512,
       "types": [
         "mining-drill",
