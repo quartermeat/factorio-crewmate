@@ -18,7 +18,7 @@
     {"do": "make", "item": "inserter", "count": 1, "radius": 512},
     {"do": "lab_expand_mark"},
     {"do": "build_ghosts", "search": 24},
-    {"do": "power_link", "radius": 640, "types": ["lab"]},
+    {"do": "power_link", "radius": 640, "types": ["lab", "inserter"]},
     {"do": "lab_expand_verify"}
   ]
 }

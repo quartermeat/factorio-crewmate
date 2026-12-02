@@ -5,17 +5,19 @@ local Hands = require("script.hands")
 local Labrow = {}
 
 local directions = {
-  {x = 0, y = -1, direction = defines.direction.north},
-  {x = 1, y = 0, direction = defines.direction.east},
-  {x = 0, y = 1, direction = defines.direction.south},
-  {x = -1, y = 0, direction = defines.direction.west},
+  -- An inserter's direction points at its pickup (2.x: dir north picks up
+  -- from y-1, drops at y+1), so a feeder moving packs along +offset faces back.
+  {x = 0, y = -1, direction = defines.direction.south},
+  {x = 1, y = 0, direction = defines.direction.west},
+  {x = 0, y = 1, direction = defines.direction.north},
+  {x = -1, y = 0, direction = defines.direction.east},
 }
 
 local function at(surface, force, name, position)
   return surface.find_entities_filtered{name = name, position = position, radius = 0.25, force = force}[1]
 end
 
-local function find_end(body, radius)
+local function find_chain(body, radius)
   local surface, force = body.surface, body.force
   local centre = body.position
   local labs = surface.find_entities_filtered{
@@ -50,16 +52,13 @@ local function find_end(body, radius)
     end
   end
   if not best then return nil, "no powered lab-to-lab row end within " .. radius .. " tiles" end
-  local edge = incoming[best.unit_number]
-  local direction = edge.direction
-  return {
-    previous = best.position,
-    lab = {x = best.position.x + 4 * direction.x, y = best.position.y + 4 * direction.y},
-    inserter = {x = best.position.x + 2 * direction.x, y = best.position.y + 2 * direction.y},
-    direction = direction.direction,
-    network = best.electric_network_id,
-    length = best_length,
-  }
+  local chain, walk = {}, best
+  while walk do
+    chain[#chain + 1] = walk
+    local edge = incoming[walk.unit_number]
+    walk = edge and edge.lab or nil
+  end
+  return chain, incoming, outgoing
 end
 
 local function clear(body, name, position, direction)
@@ -74,15 +73,48 @@ local function clear(body, name, position, direction)
 end
 
 function Labrow.locate(body, radius)
-  local site, err = find_end(body, radius or 640)
-  if not site then return nil, err end
-  if not clear(body, "lab", site.lab, defines.direction.north) then
-    return nil, string.format("lab row blocked: cannot place a lab at %.1f,%.1f", site.lab.x, site.lab.y)
+  local chain, incoming, outgoing = find_chain(body, radius or 640)
+  if not chain then return nil, incoming end
+  local function try_site(old, direction)
+    if not old.electric_network_id then return nil end
+    local site = {
+      previous = old.position,
+      lab = {x = old.position.x + 4 * direction.x, y = old.position.y + 4 * direction.y},
+      inserter = {x = old.position.x + 2 * direction.x, y = old.position.y + 2 * direction.y},
+      direction = direction.direction,
+      network = old.electric_network_id,
+      length = #chain,
+    }
+    if clear(body, "lab", site.lab, defines.direction.north) and
+      clear(body, "inserter", site.inserter, site.direction) then
+      return site
+    end
   end
-  if not clear(body, "inserter", site.inserter, site.direction) then
-    return nil, string.format("lab row blocked: cannot place its feeder inserter at %.1f,%.1f", site.inserter.x, site.inserter.y)
+  -- The two ends preserve the row shape when possible. Every lab on the row
+  -- can also feed a side branch, so blocked ends need not stop expansion.
+  local terminal = chain[1]
+  local edge = incoming[terminal.unit_number]
+  if edge then
+    local site = try_site(terminal, edge.direction)
+    if site then return site end
   end
-  return site
+  local source = chain[#chain]
+  edge = outgoing[source.unit_number]
+  if edge then
+    for _, direction in ipairs(directions) do
+      if direction.x == -edge.direction.x and direction.y == -edge.direction.y then
+        local site = try_site(source, direction)
+        if site then return site end
+      end
+    end
+  end
+  for _, lab in ipairs(chain) do
+    for _, direction in ipairs(directions) do
+      local site = try_site(lab, direction)
+      if site then return site end
+    end
+  end
+  return nil, string.format("lab row blocked: no free lab and feeder site beside the powered row of %d labs", #chain)
 end
 
 function Labrow.mark(body, site)
@@ -117,8 +149,15 @@ function Labrow.verify(body, site)
   if not old or not old.electric_network_id or lab.electric_network_id ~= old.electric_network_id then
     return nil, "new lab is not on the fed row's powered network"
   end
+  if feeder.electric_network_id ~= old.electric_network_id or
+    feeder.status == defines.entity_status.no_power then
+    return nil, "new lab's feeder inserter has no power from the fed row"
+  end
+  if feeder.pickup_target ~= old or feeder.drop_target ~= lab then
+    return nil, "new lab's feeder does not pick up from the fed lab and drop into the new lab"
+  end
   local packs = lab.get_item_count("automation-science-pack") + lab.get_item_count("logistic-science-pack")
-  return string.format("new lab powered and fed from the previous lab (packs now: %d)", packs)
+  return string.format("new lab and its lab-to-lab feeder powered and connected (packs now: %d)", packs)
 end
 
 return Labrow

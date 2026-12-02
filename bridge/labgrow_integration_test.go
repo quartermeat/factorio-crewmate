@@ -108,7 +108,21 @@ func TestLabGrowIntegration(t *testing.T) {
 	for _, lab := range before.Labs {
 		old[lab.Position] = true
 	}
+	if labGrowSnapshot(t, game).Completed {
+		// Construction can finish this technology before the new lab can use
+		// any packs. Requeue it so the feeder is observed during research.
+		reply, err := game.client.Exec(`/sc game.forces.player.technologies["logistics-2"].researched=false rcon.print("ready")`)
+		if err != nil || !strings.Contains(reply, "ready") {
+			t.Fatalf("reset research: %q %v", reply, err)
+		}
+		if _, err := game.Call("queue_research", map[string]any{"tech": "logistics-2"}); err != nil {
+			t.Fatal(err)
+		}
+		before.Completed = false
+		before.Progress = 0
+	}
 	var newLab labGrowLab
+	seenPacks, seenResearch := false, false
 	for time.Now().Before(deadline) {
 		after := labGrowSnapshot(t, game)
 		if len(after.Labs) <= len(before.Labs) {
@@ -122,13 +136,15 @@ func TestLabGrowIntegration(t *testing.T) {
 		if newLab.Position == "" {
 			t.Fatal("could not identify new lab")
 		}
-		if newLab.Packs > 0 || (after.Completed && !before.Completed) || after.Progress > before.Progress {
+		seenPacks = seenPacks || newLab.Packs > 0
+		seenResearch = seenResearch || (after.Completed && !before.Completed) || after.Progress > before.Progress
+		if seenPacks && seenResearch {
 			t.Logf("lab row %d -> %d; new lab packs=%d; research %.3f -> %.3f", len(before.Labs), len(after.Labs), newLab.Packs, before.Progress, after.Progress)
 			return
 		}
 		time.Sleep(2 * time.Second)
 	}
-	t.Fatalf("new lab at %s received no packs and research did not progress", newLab.Position)
+	t.Fatalf("new lab at %s: received packs=%t, research progressed=%t", newLab.Position, seenPacks, seenResearch)
 }
 
 type labGrowPlan struct {
