@@ -2,7 +2,7 @@
   "name": "science-block",
   "title": "Belt-fed red and green science block",
   "description": "Crew builds electric drills, ore and plate belts, a furnace and assembler block, and a lab chain consuming both red and green science from the steam grid.",
-  "blueprint": "0eNqdnN1u4zYQhd9F19aCQ1L8yasUi8JJ1FSALRu2XDQI8u61k8ZKuxr7nLnabGB95lBzhuTRKG/N4+bU7w/DODUPb83wtBuPzcNvb81xeBnXm8vvxvW2bx6azfqxeV81w/jc/908yPvPVdOP0zAN/ecFH/95/X08bR/7w/kDq68Lp8N6PO53h6l97DdTs2r2u+P5st14gZ9RbfnRrZrX8w/ifnTnr3geDv3T5wfi++oXsofJciWn/4PLAjjgQxahyPFKXh+P/fZxM4wv7Xb99Ocw9q38ynf/0uMZvoDrjLiyjEskLt4eXTbilNEVEvd1z90yrhpxSrDiVt8FogYnXrl+1skwHvvDdP6lev+SwvAAw3+L4z/5Kn4JGQDk19RooUWAkbRhLSlfOoAY70xWIiarYJOViWGJkpdSiETQZrwCjFao4LwDmOKY2+iFmC8lVO+ZYWHrypzzx+16s2n7zfnjh+Gp3e82/cJE+tuVxkcjr1N4nZGnpZxPHPBevJnDpTu4wuGuN1ubvmobnjZ7wdlmT6lLQWzD03CenD1/W28hkOtmm28vnCFagco+IXS3V+Lr9dpSHNIdQLgHyLcB7t71yBJwDUO78ZWBaMkdkarfdkzVj0jVbyu1OEXPDPNj3gFoYFZRFBqJbQfK7PADS+bOWDHh6ESiM47uSHTB0ZFEVxwdOHTncLQn0cQpXEg0fgxvHYnGD+IsOeLeAUnGtcjeQ1yKbOLhSiTV0uFCJCXe4Tok61LCZUgW04SrkLTCEi7CSpJxDQopwkSIkFRhwlUopAwTLkMhdZhwHQopxIQLUUglJlyJQkox41IUUotZDO4xiCaMaVKNGVejJ9WYcTV6Uo2ZWBNJNeZv1sW0Ox8Y/zgdxvXTkgsSP7ll0apGnLt5q1gVw7tQFOXglisakrsRUXGEjagFVBhTWouneDSeW3eoBMIrVOOJDESLp0PjuXiTekCQ/+zvRZQpihZSQUO6uNMXUFzEIJbDXE0Vf646iqJ4KFXgwiD+RkwVchbm/YkWVOAwWlTRcLCNyJPJ2hnIASInA9lD5Gw55kNki4HgIHLlyRBYnOPJgpGFJ3uM7HlywMiBJ0eMbNBgh5ENGkwY2aDBjJENGizQM15XeKcNJFfeaMPI4njHCss6EZ6MKUU8T8bULRb/DiNHnoxVUeloMghONBicC4N7B+Zc4clgzlWejOWcdwYvEyMLT8ZSw3uaDIIDDQbnIhpO9FjSeYtZgGWdTwY0mHbZYnFg6GJAg/lReTRGDo4nY9MRhCdj9zB4nowlXgg8Ge3PM5joKNpgoqNog4mOog0mOoo2mOgo2mCig+hoMNFRtMFER9EGEx1FG0x0FG0w0VF0Z3hggRVroslDirYMKKPOfHlC0YUvTyi68uUJRBNNHhJJtPDlCUV7vjyh6MCXJxQdLS9yYJoh+jxaPbOX0cmAxjZPRKfHjMZ2T0Srx4zGtk9Er0erb3IW0USzx4zG3LwkBjRm5xHtHjMa8/OS5eUnzBxLjBwdh2Zb4q+NCFl7O4TsiZ/b5lRitvWJ68Bi6xTXgdXYK64SM9kbP+9cVCLZHu/jXaK1Q157SCeZfIHEu7tE9hWS7rvpskhkFSPuLjJZkeq7UDkb41aBxQgMGrAagVo6FmcEXqrxMtHw+K7F1rhieHYAknnrEiVbvEsQbTmjYTu3YtkUouxZZafxuT+8HHbnf+920/4KXzXT6/6zx2F/mprF7yqW76r6V+1Ok/pdhh5hbL9RDT3CINnQIwySDT3CINnSIwyiLT3CINrSIwyiLT3CINrSIwyiLT3CINrSIwyhvbP0CINoS49wQUqud5Y/XrFwgvu5aoap354x85/vWDV/9Yfjxwe65GsXfeecz07K+/s/xQz5YA==",
+  "blueprint": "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",
   "align": "stone-furnace",
   "requires_recipes": [
     "electric-mining-drill",
@@ -22,12 +22,43 @@
       "message": "Gathering ore, smelting construction plates, and building the red and green science block. This will take a while."
     },
     {
+      "do": "resume_stage",
+      "stage": "marked",
+      "to": "after_marked"
+    },
+    {
+      "do": "resume_stage",
+      "stage": "iron",
+      "to": "after_iron_smelt"
+    },
+    {
       "do": "include",
       "directive": "science-block-iron-smelt"
     },
     {
+      "do": "checkpoint",
+      "stage": "iron"
+    },
+    {
+      "do": "label",
+      "name": "after_iron_smelt"
+    },
+    {
+      "do": "resume_stage",
+      "stage": "copper",
+      "to": "after_copper_smelt"
+    },
+    {
       "do": "include",
       "directive": "science-block-copper-smelt"
+    },
+    {
+      "do": "checkpoint",
+      "stage": "copper"
+    },
+    {
+      "do": "label",
+      "name": "after_copper_smelt"
     },
     {
       "do": "find_power",
@@ -35,8 +66,22 @@
       "as": "power_pole"
     },
     {
+      "do": "resume_stage",
+      "stage": "power",
+      "to": "after_power"
+    },
+    {
       "do": "include",
       "directive": "science-block-power"
+    },
+    {
+      "do": "checkpoint",
+      "stage": "power",
+      "save_marks": true
+    },
+    {
+      "do": "label",
+      "name": "after_power"
     },
     {
       "do": "make",
@@ -71,7 +116,7 @@
     {
       "do": "make",
       "item": "underground-belt",
-      "count": 2,
+      "count": 20,
       "radius": 512
     },
     {
@@ -91,7 +136,7 @@
       "directive": "gather",
       "parameters": {
         "resource": "coal",
-        "amount": 2000,
+        "amount": 300,
         "reach": 512
       }
     },
@@ -105,21 +150,28 @@
       "do": "find_resource",
       "resource": "copper-ore",
       "radius": 512,
-      "as": "block_copper"
+      "as": "block_copper",
+      "near": "block_iron_centre"
     },
     {
       "do": "find_site",
       "what": "factory",
       "near": "block_iron_centre",
       "radius": 80,
-      "clearance": 50,
-      "as": "block_site"
+      "clearance": 24,
+      "as": "block_site",
+      "between": "block_copper_centre"
     },
     {
       "do": "stamp",
       "at": "block_site",
       "align": "stone-furnace",
       "radius": 40
+    },
+    {
+      "do": "resume_stage",
+      "stage": "block_iron_drill",
+      "to": "after_block_iron_drill"
     },
     {
       "do": "drill_row",
@@ -133,6 +185,20 @@
       "as": "block_iron_drill"
     },
     {
+      "do": "checkpoint",
+      "stage": "block_iron_drill",
+      "save_marks": true
+    },
+    {
+      "do": "label",
+      "name": "after_block_iron_drill"
+    },
+    {
+      "do": "resume_stage",
+      "stage": "block_copper_drill",
+      "to": "after_block_copper_drill"
+    },
+    {
       "do": "drill_row",
       "patch": "block_copper_centre",
       "resource": "copper-ore",
@@ -143,10 +209,38 @@
       "as": "block_copper_drill"
     },
     {
+      "do": "checkpoint",
+      "stage": "block_copper_drill",
+      "save_marks": true
+    },
+    {
+      "do": "label",
+      "name": "after_block_copper_drill"
+    },
+    {
+      "do": "resume_stage",
+      "stage": "link_block_iron_drill_lane_out",
+      "to": "after_link_block_iron_drill_lane_out"
+    },
+    {
       "do": "belt_link",
       "from": "block_iron_drill_lane_out",
       "to": "transport-belt_1",
-      "limit": 190
+      "limit": 400
+    },
+    {
+      "do": "checkpoint",
+      "stage": "link_block_iron_drill_lane_out",
+      "save_marks": true
+    },
+    {
+      "do": "label",
+      "name": "after_link_block_iron_drill_lane_out"
+    },
+    {
+      "do": "resume_stage",
+      "stage": "link_block_copper_drill_lane_to",
+      "to": "after_link_block_copper_drill_lane_to"
     },
     {
       "do": "belt_link",
@@ -155,10 +249,33 @@
       "limit": 400
     },
     {
+      "do": "checkpoint",
+      "stage": "link_block_copper_drill_lane_to",
+      "save_marks": true
+    },
+    {
+      "do": "label",
+      "name": "after_link_block_copper_drill_lane_to"
+    },
+    {
+      "do": "resume_stage",
+      "stage": "link_block_copper_drill_lane_from",
+      "to": "after_link_block_copper_drill_lane_from"
+    },
+    {
       "do": "belt_link",
       "from": "block_copper_drill_lane_from",
       "to": "transport-belt_3",
       "limit": 400
+    },
+    {
+      "do": "checkpoint",
+      "stage": "link_block_copper_drill_lane_from",
+      "save_marks": true
+    },
+    {
+      "do": "label",
+      "name": "after_link_block_copper_drill_lane_from"
     },
     {
       "do": "pole_line",
@@ -166,6 +283,15 @@
       "to": "small-electric-pole_1",
       "pole": "small-electric-pole",
       "spacing": 5
+    },
+    {
+      "do": "checkpoint",
+      "stage": "marked",
+      "save_marks": true
+    },
+    {
+      "do": "label",
+      "name": "after_marked"
     },
     {
       "do": "say",
@@ -256,7 +382,8 @@
           "at": "stone-furnace_6",
           "name": "stone-furnace"
         }
-      ]
+      ],
+      "auto_mine": 100
     },
     {
       "do": "check_power",
@@ -311,7 +438,8 @@
         }
       ],
       "assembler_at": "assembling-machine-1_8",
-      "lab_at": "lab_1"
+      "lab_at": "lab_1",
+      "refuel_mine": 100
     },
     {
       "do": "check_production",
@@ -354,7 +482,10 @@
         }
       ],
       "assembler_at": "assembling-machine-1_4",
-      "lab_at": "lab_1"
+      "lab_at": "lab_1",
+      "prerequisite_at": "assembling-machine-1_5",
+      "prerequisite_item": "copper-plate",
+      "refuel_mine": 100
     },
     {
       "do": "say",
@@ -381,7 +512,7 @@
       "resource": "coal",
       "patch": "science_block_fuel_coal",
       "radius": 512,
-      "amount": 400,
+      "amount": 100,
       "when": {
         "carrying": {
           "item": "coal",
@@ -427,7 +558,8 @@
           "at": "stone-furnace_6",
           "name": "stone-furnace"
         }
-      ]
+      ],
+      "auto_mine": 100
     },
     {
       "do": "wait",

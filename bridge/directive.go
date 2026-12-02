@@ -91,7 +91,7 @@ func (d *Directive) validate() error {
 		case "say", "goto", "stamp", "build_ghosts", "insert", "take", "place", "connect", "wait",
 			"fuel_all", "fuel_watch", "refuel_grid", "set_recipe", "find_power", "find_machine", "pickup_belt", "check_steam", "check_production", "check_products", "fluid_link", "item_link",
 			"find_resource", "find_site", "drill_row", "belt_line", "belt_link", "pole_line", "check_power", "mine",
-			"label", "jump", "include", "make", "craft", "survey", "explore",
+			"label", "jump", "include", "make", "craft", "survey", "explore", "resume_stage", "checkpoint",
 			"shared_chest_place", "stash", "fetch", "power_link", "salvage",
 			"lab_expand_prepare", "lab_expand_mark", "lab_expand_verify",
 			"coal_feed_scan", "coal_feed_verify",

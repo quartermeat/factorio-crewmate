@@ -127,6 +127,35 @@ end
 local HANDLERS = {}
 local DIRECTION_NAMES = {[0] = "north", [4] = "east", [8] = "south", [12] = "west"}
 
+-- Science construction is long enough to resume in stages. Checkpoints belong
+-- to the world, not the transient plan, and are only set after a stage finishes.
+HANDLERS.resume_stage = function(plan, body, step)
+  local saved = crew().science_block_stages and crew().science_block_stages[step.stage]
+  if saved then
+    if type(saved) == "table" then
+      plan.marks, plan.anchor, plan.site = saved.marks, saved.anchor, saved.site
+    end
+    for index = plan.index + 1, #plan.steps do
+      if plan.steps[index]["do"] == "label" and plan.steps[index].name == step.to then
+        record(plan, "resumed", step.stage)
+        plan.index, plan.step_started = index + 1, game.tick
+        return
+      end
+    end
+    return fail(plan, "missing resume label " .. tostring(step.to))
+  end
+  advance(plan)
+end
+
+HANDLERS.checkpoint = function(plan, body, step)
+  local state = crew()
+  state.science_block_stages = state.science_block_stages or {}
+  state.science_block_stages[step.stage] = step.save_marks and
+    {marks = plan.marks, anchor = plan.anchor, site = plan.site} or true
+  record(plan, "checkpoint", step.stage)
+  advance(plan)
+end
+
 HANDLERS.coal_feed_scan = function(plan, body, step)
   local state, detail = Coalfeed.scan(body, plan, step)
   if not state then return fail(plan, detail) end
@@ -553,6 +582,12 @@ HANDLERS.fuel_all = function(plan, body, step)
     plan.step_started = game.tick
     return
   end
+  if step.auto_mine and Hands.carrying(body, step.item or "coal") < 20 then
+    table.insert(plan.steps, plan.index, { ["do"] = "mine", resource = step.item or "coal",
+      amount = step.auto_mine, radius = 512 })
+    plan.step_started = game.tick
+    return
+  end
   local filled, err, moved = Hands.insert(body, {
     x = spot.x, y = spot.y, into = target.name, item = step.item or "coal", count = step.count or 100,
   })
@@ -657,7 +692,13 @@ HANDLERS.stamp = function(plan, body, step)
     step.x, step.y = site.x, site.y
     step.direction = DIRECTION_NAMES[site.direction] or step.direction
   end
-  local stamped, err = Hands.stamp_aligned(body, step)
+  local stamped, err
+  if plan.name == "science-block" and (step.at == "block_site" or step.at == "block_power_site") then
+    stamped, err = Works.stamp_resuming(body, step.blueprint, step.align or step.entity,
+      {x = step.x, y = step.y}, step.direction)
+  else
+    stamped, err = Hands.stamp_aligned(body, step)
+  end
   if not stamped then return fail(plan, err) end
   plan.anchor = {x = step.x, y = step.y}
   plan.site =
@@ -738,7 +779,9 @@ HANDLERS.build_ghosts = function(plan, body, step)
 end
 
 HANDLERS.find_resource = function(plan, body, step)
-  local found, err = Works.find_resource(body, step.resource, step.radius, step.kind)
+  local origin = step.near and marked(plan, step.near) or nil
+  if step.near and not origin then return fail(plan, "I have not found " .. step.near .. " yet") end
+  local found, err = Works.find_resource(body, step.resource, step.radius, step.kind, origin)
   if not found then
     local attempts = tonumber(step.attempts) or 0
     if step.explore and attempts < (tonumber(step.max_explore) or 12) then
@@ -959,10 +1002,25 @@ HANDLERS.find_site = function(plan, body, step)
   local accept = Works.blueprint_fits(body, step.blueprint, step.align)
   if step.what == "factory" then
     if not accept then return fail(plan, "factory layout is missing") end
-    local spot = Works.factory_spot(body, near, step.radius, accept, step.clearance)
+    local spot
+    if plan.name == "science-block" and crew().science_block_site then
+      spot = crew().science_block_site
+    else
+      local other = step.between and marked(plan, step.between)
+      if step.between and not other then return fail(plan, "I have not found " .. step.between .. " yet") end
+      local centre = other and {x = (near.x + other.x) / 2, y = (near.y + other.y) / 2} or near
+      spot = Works.factory_spot(body, centre, step.radius, accept, step.clearance)
+    end
     if not spot then return fail(plan, "no clear place for the factory layout near the ore") end
+    if plan.name == "science-block" then crew().science_block_site = spot end
     mark(plan, step.as or "factory", spot)
     record(plan, "found", "factory site")
+    advance(plan)
+    return
+  end
+  if plan.name == "science-block" and step.as == "block_power_site" and crew().science_block_power_site then
+    mark(plan, step.as, crew().science_block_power_site)
+    record(plan, "resumed", "power site")
     advance(plan)
     return
   end
@@ -971,7 +1029,9 @@ HANDLERS.find_site = function(plan, body, step)
     return fail(plan, string.format("no %s within %d tiles of there%s", step.what or "site", step.radius or 64,
       accept and " where the whole layout fits" or ""))
   end
-  mark(plan, step.as or "site", {x = spots[1].position.x, y = spots[1].position.y, direction = spots[1].direction})
+  local site = {x = spots[1].position.x, y = spots[1].position.y, direction = spots[1].direction}
+  mark(plan, step.as or "site", site)
+  if plan.name == "science-block" and step.as == "block_power_site" then crew().science_block_power_site = site end
   record(plan, "found", step.what or "site")
   advance(plan)
 end
@@ -1048,7 +1108,7 @@ HANDLERS.belt_link = function(plan, body, step)
   if not (from and to) then return fail(plan, "I do not know both ends of the belt link") end
   local run, err = Works.belt_link(body, from, to, step.limit or 190)
   if not run then return fail(plan, err) end
-  record(plan, "marked out", string.format("%d belt tiles", run.belts))
+  record(plan, "marked out", string.format("%d belts and %d underground ends", run.belts, run.undergrounds))
   advance(plan)
 end
 
@@ -1289,6 +1349,22 @@ HANDLERS.craft = function(plan, body, step)
 
   local started, why, per_craft = Craft.begin(body, item, plan.craft_target - carrying)
   if started == 0 then
+    -- A long craft can consume a little more than the initial expansion
+    -- budgeted (notably recipes producing multiple items). Recheck what is in
+    -- the pockets and gather only the remaining raw inputs before retrying.
+    local needed = Craft.requirements(body, item, plan.craft_target - carrying, true)
+    if needed and #needed.mine > 0 and #needed.cannot_make == 0 then
+      for index = #needed.mine, 1, -1 do
+        local entry = needed.mine[index]
+        table.insert(plan.steps, plan.index, {
+          ["do"] = "mine", resource = entry.mine.resource, kind = entry.mine.kind,
+          amount = entry.count, radius = step.radius or 512, item = entry.name,
+        })
+      end
+      record(plan, "replenishing", item .. " ingredients")
+      plan.step_started = game.tick
+      return
+    end
     return fail(plan, why or string.format("I cannot start crafting %s -- something is missing", item))
   end
   plan.craft_started = started
@@ -1443,6 +1519,19 @@ HANDLERS.check_production = function(plan, body, step)
   local assembler = nearest("assembling-machine-1", assembler_at)
   local lab = nearest("lab", lab_at)
   if not (assembler and lab) then return fail(plan, item .. " assembler or lab was not built") end
+  if step.prerequisite_at and step.prerequisite_item then
+    local prerequisite_at = marked(plan, step.prerequisite_at)
+    local prerequisite = prerequisite_at and nearest("assembling-machine-1", prerequisite_at)
+    if not prerequisite then return fail(plan, item .. " prerequisite assembler was not built") end
+    local input = prerequisite.get_inventory(defines.inventory.crafter_input)
+    if prerequisite.products_finished == 0 and
+        (not input or input.get_item_count(step.prerequisite_item) == 0) then
+      local recipe = prerequisite.get_recipe()
+      return fail(plan, string.format("%s has not reached the %s assembler at %.1f,%.1f; check the copper drill, underground ore bus, copper furnace, and plate belt",
+        step.prerequisite_item, recipe and recipe.name or "prerequisite",
+        prerequisite.position.x, prerequisite.position.y))
+    end
+  end
   local produced = assembler.products_finished
   local consumed = stats.get_input_count(item)
   if not plan.production_baseline then
@@ -1468,7 +1557,8 @@ HANDLERS.check_production = function(plan, body, step)
   if step.refuel and game.tick >= baseline.refuel_at then
     baseline.refuel_at = game.tick + (step.refuel_interval or 60 * 60 * 8)
     table.insert(plan.steps, plan.index, {
-      ["do"] = "fuel_all", item = "coal", count = 50, minimum = 20, targets = step.refuel,
+      ["do"] = "fuel_all", item = "coal", count = 50, minimum = 20,
+      auto_mine = step.refuel_mine, targets = step.refuel,
     })
     plan.step_started = game.tick
     announce("topping up science block fuel while the line runs.", "progress")

@@ -151,15 +151,16 @@ end
 -- are standing on.
 -- `what` is a prototype name for ore, or a type such as "tree" when the thing
 -- being looked for comes in a hundred different named varieties.
-function Works.find_resource(body, what, radius, kind)
+function Works.find_resource(body, what, radius, kind, origin)
   local surface = body.surface
   local reach = radius or 128
+  origin = origin or body.position
   local found
 
   local rings = {8, 16, 32, 64, 128, 192, 256, 384, 512}
   for _, ring in ipairs(rings) do
     if ring <= reach then
-      local filter = {position = body.position, radius = ring}
+      local filter = {position = origin, radius = ring}
       if kind == "type" then filter.type = what else filter.name = what end
       local candidates = surface.find_entities_filtered(filter)
       if #candidates > 0 then
@@ -171,7 +172,7 @@ function Works.find_resource(body, what, radius, kind)
   -- One last look at exactly the distance asked for, so an odd reach is not
   -- rounded down to the ring below it.
   if not found then
-    local filter = {position = body.position, radius = reach}
+    local filter = {position = origin, radius = reach}
     if kind == "type" then filter.type = what else filter.name = what end
     local candidates = surface.find_entities_filtered(filter)
     if #candidates > 0 then found = candidates end
@@ -181,13 +182,13 @@ function Works.find_resource(body, what, radius, kind)
     -- Say what is actually out there. Nothing within reach usually means the map
     -- beyond it has never been generated, and no amount of searching finds ore in
     -- chunks that do not exist yet.
-    local wider = {position = body.position, radius = 1000}
+    local wider = {position = origin, radius = 1000}
     if kind == "type" then wider.type = what else wider.name = what end
     local distant = surface.find_entities_filtered(wider)
     if #distant > 0 then
       local nearest
       for _, entity in pairs(distant) do
-        local dx, dy = entity.position.x - body.position.x, entity.position.y - body.position.y
+        local dx, dy = entity.position.x - origin.x, entity.position.y - origin.y
         local gap = math.sqrt(dx * dx + dy * dy)
         if not nearest or gap < nearest then nearest = gap end
       end
@@ -200,7 +201,7 @@ function Works.find_resource(body, what, radius, kind)
 
   local nearest, nearest_gap
   for _, entity in pairs(found) do
-    local dx, dy = entity.position.x - body.position.x, entity.position.y - body.position.y
+    local dx, dy = entity.position.x - origin.x, entity.position.y - origin.y
     local gap = dx * dx + dy * dy
     if not nearest_gap or gap < nearest_gap then nearest, nearest_gap = entity, gap end
   end
@@ -278,6 +279,81 @@ function Works.blueprint_fits(body, blueprint, align)
     })
     return planned ~= nil
   end
+end
+
+-- Reuse the exact layout from an earlier science-block attempt. Already-built
+-- machines and matching ghosts keep their places; only missing pieces get new
+-- ghosts. This avoids stamping a second block beside a partial first one.
+function Works.stamp_resuming(body, blueprint, align, position, facing)
+  local entities = Hands.blueprint_layout(blueprint)
+  if not entities then return nil, "the factory blueprint will not import" end
+  local anchor
+  for _, entry in ipairs(entities) do
+    if entry.name == align then anchor = entry break end
+  end
+  if not anchor then return nil, "the factory blueprint has no " .. tostring(align) end
+  local directions = {north = defines.direction.north, east = defines.direction.east,
+    south = defines.direction.south, west = defines.direction.west}
+  local wanted = directions[facing] or defines.direction.north
+  local rotation = (wanted - (anchor.direction or defines.direction.north)) % 16
+  local function rotated(x, y)
+    if rotation == defines.direction.east then return -y, x end
+    if rotation == defines.direction.south then return -x, -y end
+    if rotation == defines.direction.west then return y, -x end
+    return x, y
+  end
+  local surface, force = body.surface, body.force
+  local planned, placed = {}, {}
+  local function rollback()
+    for _, entity in ipairs(placed) do if entity.valid then entity.destroy() end end
+  end
+  for _, entry in ipairs(entities) do
+    local dx, dy = rotated(entry.position.x - anchor.position.x,
+      entry.position.y - anchor.position.y)
+    local at = {x = position.x + dx, y = position.y + dy}
+    local direction = ((entry.direction or defines.direction.north) + rotation) % 16
+    planned[#planned + 1] = {name = entry.name, position = at, direction = direction}
+    local existing = surface.find_entities_filtered{name = entry.name, position = at,
+      radius = 0.1, force = force}[1]
+    local output = entry.name == "underground-belt" and entry.type == "output"
+    if existing then
+      if existing.direction ~= direction or
+          (entry.name == "underground-belt" and (existing.belt_to_ground_type == "output") ~= output) then
+        rollback(); return nil, "an existing " .. entry.name .. " faces the wrong way"
+      end
+    else
+      local matching
+      for _, candidate in ipairs(surface.find_entities_filtered{name = "entity-ghost",
+        position = at, radius = 0.1, force = force}) do
+        if candidate.ghost_name == entry.name and candidate.direction == direction and
+            (entry.name ~= "underground-belt" or (candidate.belt_to_ground_type == "output") == output) then
+          matching = candidate
+          break
+        end
+      end
+      if not matching then
+        local new_ghost
+        if output then
+          new_ghost = surface.create_entity{name = "entity-ghost", inner_name = entry.name,
+            position = at, direction = (direction + 8) % 16, force = force}
+          local horizontal = direction == defines.direction.east or direction == defines.direction.west
+          if new_ghost and (not new_ghost.flip{horizontal = horizontal} or
+              new_ghost.belt_to_ground_type ~= "output" or new_ghost.direction ~= direction) then
+            new_ghost.destroy()
+            new_ghost = nil
+          end
+        else
+          new_ghost = ghost(surface, force, entry.name, at, direction)
+        end
+        if not new_ghost then
+          rollback()
+          return nil, string.format("factory piece %s is blocked at %.1f,%.1f", entry.name, at.x, at.y)
+        end
+        placed[#placed + 1] = new_ghost
+      end
+    end
+  end
+  return {ghosts = #placed, layout = planned}
 end
 
 local PUMP_DIRECTIONS =
@@ -671,13 +747,17 @@ function Works.belt_link(body, from, target, limit)
     }[1]
   end
   if not destination then return nil, "the ore bus has no belt at its marked entrance" end
-  local function key(point) return string.format("%.1f,%.1f", point.x, point.y) end
-  local function free(point)
+  local function point_key(point) return string.format("%.1f,%.1f", point.x, point.y) end
+  local function state_key(point)
+    return point_key(point) .. ":" .. (point.heading or 0) .. ":" .. (point.exit and 1 or 0)
+  end
+  local function free(point, name, direction)
+    name = name or "transport-belt"
     return surface.can_place_entity{
-      name = "transport-belt", position = point, force = force,
-      build_check_type = defines.build_check_type.manual,
+      name = name, position = point, direction = direction or defines.direction.north,
+      force = force, build_check_type = defines.build_check_type.manual,
     } and surface.count_entities_filtered{
-      name = "entity-ghost", area = footprint("transport-belt", point), force = force,
+      name = "entity-ghost", area = footprint(name, point, direction), force = force,
     } == 0
   end
   if not free(from) then
@@ -686,32 +766,85 @@ function Works.belt_link(body, from, target, limit)
   local function remaining(point)
     return math.abs(point.x - target.x) + math.abs(point.y - target.y)
   end
-  local initial = {x = from.x, y = from.y, steps = 0}
-  local buckets = {[remaining(initial)] = {initial}}
-  local best_steps, previous = {[key(from)] = 0}, {}
-  local moves = {{x = 1, y = 0}, {x = -1, y = 0}, {x = 0, y = 1}, {x = 0, y = -1}}
-  local terminal, score, expanded = nil, remaining(initial), 0
-  while score <= limit and expanded < 200000 do
+  local moves = {
+    {x = 1, y = 0, direction = defines.direction.east},
+    {x = -1, y = 0, direction = defines.direction.west},
+    {x = 0, y = 1, direction = defines.direction.south},
+    {x = 0, y = -1, direction = defines.direction.north},
+  }
+  local first = {x = from.x, y = from.y, steps = 0}
+  local buckets = {[remaining(first)] = {first}}
+  local best_steps, previous = {[state_key(first)] = 0}, {}
+  local terminal, score, expanded = nil, remaining(first), 0
+  local max_nodes = 50000
+  local margin = 48
+  local min_x, max_x = math.min(from.x, target.x) - margin, math.max(from.x, target.x) + margin
+  local min_y, max_y = math.min(from.y, target.y) - margin, math.max(from.y, target.y) + margin
+  local function queue(next, at, via)
+    if next.x < min_x or next.x > max_x or next.y < min_y or next.y > max_y then return end
+    local estimate = next.steps + remaining(next)
+    if estimate > limit then return end
+    local id = state_key(next)
+    if best_steps[id] and best_steps[id] <= next.steps then return end
+    best_steps[id], previous[id] = next.steps, {at = at, via = via}
+    buckets[estimate] = buckets[estimate] or {}
+    buckets[estimate][#buckets[estimate] + 1] = next
+  end
+  while score <= limit and expanded < max_nodes do
     local bucket = buckets[score]
     local at = bucket and table.remove(bucket)
     if at then
-      if at.steps == best_steps[key(at)] then
+      if at.steps == best_steps[state_key(at)] then
         expanded = expanded + 1
         local gap = remaining(at)
         local downstream = (destination.direction == defines.direction.east and at.x == target.x + 1 and at.y == target.y)
           or (destination.direction == defines.direction.west and at.x == target.x - 1 and at.y == target.y)
           or (destination.direction == defines.direction.north and at.y == target.y - 1 and at.x == target.x)
           or (destination.direction == defines.direction.south and at.y == target.y + 1 and at.x == target.x)
-        if gap == 1 and not downstream then terminal = at break end
+        local forward = not at.exit or
+          (at.heading == defines.direction.east and at.x + 1 == target.x and at.y == target.y) or
+          (at.heading == defines.direction.west and at.x - 1 == target.x and at.y == target.y) or
+          (at.heading == defines.direction.south and at.y + 1 == target.y and at.x == target.x) or
+          (at.heading == defines.direction.north and at.y - 1 == target.y and at.x == target.x)
+        -- An underground entrance accepts a side feed on only one half of
+        -- its tile. Approach it from behind so either routed drill can feed
+        -- the tunnel regardless of which side the pathfinder first reaches.
+        local upstream = (destination.direction == defines.direction.east and at.x == target.x - 1 and at.y == target.y)
+          or (destination.direction == defines.direction.west and at.x == target.x + 1 and at.y == target.y)
+          or (destination.direction == defines.direction.north and at.y == target.y + 1 and at.x == target.x)
+          or (destination.direction == defines.direction.south and at.y == target.y - 1 and at.x == target.x)
+        if gap == 1 and not downstream and forward and
+            (destination.name ~= "underground-belt" and destination.ghost_name ~= "underground-belt" or upstream) then
+          terminal = at break
+        end
         if at.steps < limit then
           for _, move in ipairs(moves) do
-            local next = {x = at.x + move.x, y = at.y + move.y, steps = at.steps + 1}
-            local id = key(next)
-            local estimate = next.steps + remaining(next)
-            if estimate <= limit and (not best_steps[id] or next.steps < best_steps[id]) and free(next) then
-              best_steps[id], previous[id] = next.steps, at
-              buckets[estimate] = buckets[estimate] or {}
-              buckets[estimate][#buckets[estimate] + 1] = next
+            if not at.exit or at.heading == move.direction then
+              local next = {x = at.x + move.x, y = at.y + move.y,
+                heading = move.direction, steps = at.steps + 1}
+              if free(next) then queue(next, at, "belt") end
+              -- Yellow underground belts span at most four empty/blocked tiles.
+              -- Only use a pair where the surface route actually has an obstacle.
+              if not at.exit and free(at, "underground-belt", move.direction) then
+                local blocked = not free(next)
+                for distance = 2, 5 do
+                  local middle = {x = at.x + move.x * (distance - 1),
+                    y = at.y + move.y * (distance - 1)}
+                  if not free(middle) then blocked = true end
+                  local exit = {x = at.x + move.x * distance, y = at.y + move.y * distance,
+                    heading = move.direction, exit = true, steps = at.steps + distance + 2}
+                  if blocked and free(exit, "underground-belt", move.direction) then
+                    -- An existing underground endpoint could pair with ours.
+                    local corridor = {{at.x - 0.2, at.y - 0.2}, {exit.x + 0.2, exit.y + 0.2}}
+                    if move.x < 0 or move.y < 0 then
+                      corridor = {{exit.x - 0.2, exit.y - 0.2}, {at.x + 0.2, at.y + 0.2}}
+                    end
+                    if surface.count_entities_filtered{name = "underground-belt", area = corridor} == 0 then
+                      queue(exit, at, "underground")
+                    end
+                  end
+                end
+              end
             end
           end
         end
@@ -725,23 +858,45 @@ function Works.belt_link(body, from, target, limit)
       from.x, from.y, target.x, target.y, limit, expanded, score)
   end
   local path = {terminal}
-  while previous[key(path[1])] do table.insert(path, 1, previous[key(path[1])]) end
-  local placed = {}
+  while previous[state_key(path[1])] do table.insert(path, 1, previous[state_key(path[1])].at) end
+  local placed, undergrounds = {}, 0
+  local function rollback()
+    for _, entry in ipairs(placed) do if entry.valid then entry.destroy() end end
+  end
+  local function mark_belt(name, point, direction, output)
+    local entity
+    if output then
+      entity = surface.create_entity{name = "entity-ghost", inner_name = name,
+        position = point, direction = (direction + 8) % 16, force = force}
+      local horizontal = direction == defines.direction.east or direction == defines.direction.west
+      if entity and (not entity.flip{horizontal = horizontal} or
+          entity.belt_to_ground_type ~= "output" or entity.direction ~= direction) then
+        entity.destroy()
+        entity = nil
+      end
+    else
+      entity = ghost(surface, force, name, point, direction)
+    end
+    if not entity then rollback(); return nil end
+    placed[#placed + 1] = entity
+    return entity
+  end
   for index, point in ipairs(path) do
-    local next = path[index + 1] or target
-    local direction
-    if next.x > point.x then direction = defines.direction.east
-    elseif next.x < point.x then direction = defines.direction.west
-    elseif next.y > point.y then direction = defines.direction.south
-    else direction = defines.direction.north end
-    local tile = ghost(surface, force, "transport-belt", point, direction)
-    if not tile then
-      for _, entry in ipairs(placed) do if entry.valid then entry.destroy() end end
+    local next = path[index + 1]
+    local direction = next and next.heading or (point.exit and point.heading or nil)
+    if not direction then
+      direction = target.x > point.x and defines.direction.east or
+        target.x < point.x and defines.direction.west or
+        target.y > point.y and defines.direction.south or defines.direction.north
+    end
+    local outgoing = next and previous[state_key(next)].via == "underground"
+    local name = (outgoing or point.exit) and "underground-belt" or "transport-belt"
+    if not mark_belt(name, point, direction, point.exit) then
       return nil, "the ore belt route became blocked while marking it"
     end
-    placed[#placed + 1] = tile
+    if name == "underground-belt" then undergrounds = undergrounds + 1 end
   end
-  return {belts = #placed}
+  return {belts = #placed - undergrounds, undergrounds = undergrounds, length = #path}
 end
 
 -- A belt from the drills' lane to a receiving machine, ending at an inserter.
