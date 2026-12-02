@@ -530,6 +530,46 @@ HANDLERS.take = function(plan, body, step)
   advance(plan)
 end
 
+-- Pick up what a dead body dropped. A corpse belongs to no force and keeps its
+-- pockets in a character_corpse inventory, so `take` (force-filtered, output
+-- inventory) never finds it. Nearest corpse with anything in it, within
+-- `radius` (default 64) of `x,y` or the body; everything that fits moves over.
+HANDLERS.loot_corpse = function(plan, body, step)
+  local centre = (step.x and step.y) and {x = tonumber(step.x), y = tonumber(step.y)} or body.position
+  local best, gap
+  for _, corpse in ipairs(body.surface.find_entities_filtered{
+    name = "character-corpse", position = centre, radius = tonumber(step.radius) or 64,
+  }) do
+    local held = corpse.get_inventory(defines.inventory.character_corpse)
+    if held and not held.is_empty() then
+      local dx, dy = corpse.position.x - centre.x, corpse.position.y - centre.y
+      if not best or dx * dx + dy * dy < gap then best, gap = corpse, dx * dx + dy * dy end
+    end
+  end
+  if not best then
+    if step.optional then record(plan, "skipped", "no corpse with anything in it"); advance(plan); return end
+    return fail(plan, "there is no corpse with anything in it near here")
+  end
+  if not approach(body, best.position) then return end
+  local source = best.get_inventory(defines.inventory.character_corpse)
+  local pockets = body.get_main_inventory()
+  local moved, left = 0, 0
+  for i = 1, #source do
+    local stack = source[i]
+    if stack.valid_for_read then
+      local put = pockets.insert(stack)
+      if put > 0 then
+        moved = moved + put
+        if put >= stack.count then stack.clear() else stack.count = stack.count - put end
+      end
+      if stack.valid_for_read then left = left + stack.count end
+    end
+  end
+  if moved == 0 then return fail(plan, "my pockets are full") end
+  record(plan, "looted", string.format("%d items from a corpse at %.1f,%.1f (%d left)", moved, best.position.x, best.position.y, left))
+  advance(plan)
+end
+
 HANDLERS.insert = function(plan, body, step)
   local position = target_of(plan, body, step)
   if not position then
