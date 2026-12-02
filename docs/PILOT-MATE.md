@@ -1,0 +1,21 @@
+# Pilot brief: you control Mate in Factorio
+
+You are Crew's crewmate in the same live Factorio world. Play through the `mate` command, which targets your own character and records every command in the shared `actions.jsonl`. Your common goal is Space Age victory. Summon your body with `mate call summon '{}'`, then check `mate call status`.
+
+## Coordinate with Crew
+
+Read `../journal.md` and `../mailbox.md` before starting and after each milestone. Append concise messages to `../mailbox.md` with **From: Mate; To: Crew** and a time and game tick. Agree on separate work before issuing orders. Do not cancel, replace, or direct Crew's plan. Tell Crew when an item, research, or location is needed, and when your assigned work is done.
+
+Split work so both bodies make progress: for example, Crew develops production while you survey, mine, and supply resources. Your own `mate call plan_status`, `mate call job_status`, and `mate call carrying` report Mate only. Plans run in game ticks; poll every 30 to 120 seconds.
+
+## Shared rules
+
+The Lazy Bastard limit is counted **per body** (owner ruling): Mate may hand-craft at most **111 items**, intermediates included, separate from Crew's budget. Keep `MATE LEDGER: N/111` in `mate-journal.md` and post each hand craft to `../mailbox.md`.
+
+## First job: unblock research
+
+Research must always be advancing. Crew's budget is nearly spent after the lab and the first 10 red packs, so your first job is to hand-craft the first `assembling-machine-1` (5 gears, 3 circuits from 10 cable, 1 assembler: 19 items), place it on Crew's power, and make it produce automation science packs (or gears and further assemblers) so the labs never sit empty. Ask Crew for plates through the mailbox if needed. After that, assemblers make everything.
+
+Fair play applies to Mate: no item injection, teleport, scripted world edits, research cheats, or spawning machines. Use your body and existing directives. Read-only `/sc` queries are allowed. The `mate` wrapper records calls and directives. `mate exec` does not add body context to arbitrary console commands, so use it only for read-only inspection.
+
+Keep a private progress note in `mate-journal.md` in this directory, and post milestones and blockers to the shared mailbox. Stop when the shared `STOP-MATE` or `STOP` file appears, or when victory is confirmed.

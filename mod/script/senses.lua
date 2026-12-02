@@ -35,17 +35,22 @@ local function crew()
 end
 
 function Senses.remember_chat(player_name, message, from_player)
-  local state = crew()
-  state.chat = state.chat or {}
-  state.chat_sequence = (state.chat_sequence or 0) + 1
-  local entry = {seq = state.chat_sequence, tick = game.tick, who = player_name, message = message}
-  table.insert(state.chat, entry)
-  while #state.chat > CHAT_HISTORY do table.remove(state.chat, 1) end
-  if from_player then
-    state.chat_recent = state.chat_recent or {}
-    table.insert(state.chat_recent, entry)
-    while #state.chat_recent > CHAT_HISTORY do table.remove(state.chat_recent, 1) end
+  local function append(state)
+    state.chat = state.chat or {}
+    state.chat_sequence = (state.chat_sequence or 0) + 1
+    local entry = {seq = state.chat_sequence, tick = game.tick, who = player_name, message = message}
+    table.insert(state.chat, entry)
+    while #state.chat > CHAT_HISTORY do table.remove(state.chat, 1) end
+    if from_player then
+      state.chat_recent = state.chat_recent or {}
+      table.insert(state.chat_recent, entry)
+      while #state.chat_recent > CHAT_HISTORY do table.remove(state.chat_recent, 1) end
+    end
+    return entry
   end
+  local entry = append(crew())
+  storage.mate = storage.mate or {}
+  append(storage.mate)
   return entry
 end
 
@@ -155,6 +160,7 @@ function Senses.status()
     tick = game.tick,
     body = body and
     {
+      name = Body.name(),
       surface = body.surface.name,
       position = body.position,
       health = body.health,

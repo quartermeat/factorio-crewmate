@@ -1,5 +1,8 @@
 -- Full event history outside the save; only useful interruptions reach chat.
 local Voice = {}
+local BodyName = {crew = "Crew", mate = "Mate"}
+local active_body = "crew"
+function Voice.context(name) active_body = name end
 local HISTORY_LIMIT = 64
 
 -- What is worth interrupting a player for. Everything else is still recorded;
@@ -30,6 +33,7 @@ function Voice.record(kind, message, detail, shown)
   local success, err = pcall(function()
     local surface = game.surfaces.nauvis
     local record = {tick = game.tick, kind = kind, message = message,
+      body = active_body,
       detail = detail, shown = shown == true,
       seed = surface and surface.map_gen_settings.seed or nil}
     helpers.write_file("crewmate/events.jsonl",
@@ -55,7 +59,7 @@ function Voice.say(message, kind, key)
     end
   end
   Voice.record(kind, message, nil, shown)
-  if shown then game.print("[color=0.85,0.55,0.30][Crew][/color] " .. message) end
+  if shown then game.print("[color=0.85,0.55,0.30][" .. BodyName[active_body] .. "][/color] " .. message) end
   return shown
 end
 

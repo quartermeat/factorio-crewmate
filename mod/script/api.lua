@@ -65,7 +65,10 @@ end
 
 local function guarded(handler)
   return function(argument)
-    local success, value = pcall(handler, argument or {})
+    argument = argument or {}
+    local success, value = pcall(function()
+      return Body.with(argument.body, function() return handler(argument) end)
+    end)
     if not success then return fail(tostring(value)) end
     return value
   end
@@ -214,7 +217,7 @@ local interface =
     end
     local body, err = Body.spawn(surface, position, game.forces.player)
     if not body then return fail(err) end
-    return ok({position = body.position, surface = body.surface.name})
+    return ok({name = Body.name(), position = body.position, surface = body.surface.name})
   end),
 
   -- Shared by /crew come and automation, so neither can skip the first choice.
@@ -366,8 +369,10 @@ local interface =
   -- ...and the bridge tells the game what it knows how to do, so /crew do can
   -- list the directives without leaving the game.
   set_catalogue = guarded(function(argument)
-    storage.crew = storage.crew or {}
-    storage.crew.catalogue = argument.directives or {}
+    local shared = Body.shared()
+    shared.catalogue = argument.directives or {}
+    storage.crew.catalogue = shared.catalogue
+    if storage.mate then storage.mate.catalogue = shared.catalogue end
     return ok({known = #(argument.directives or {})})
   end),
 
@@ -395,7 +400,7 @@ local interface =
 
   relabel = guarded(function()
     Body.relabel()
-    return ok({name = Body.NAME})
+    return ok({name = Body.name()})
   end),
 
   craftable = guarded(function(argument)
@@ -406,8 +411,10 @@ local interface =
   end),
 
   set_personalities = guarded(function(argument)
-    storage.crew = storage.crew or {}
-    storage.crew.personalities = argument.personalities or {}
+    local shared = Body.shared()
+    shared.personalities = argument.personalities or {}
+    storage.crew.personalities = shared.personalities
+    if storage.mate then storage.mate.personalities = shared.personalities end
     return ok({known = #(argument.personalities or {})})
   end),
 
@@ -982,6 +989,8 @@ commands.add_command("agent", "Crew, under its other name.", run_command)
 
 script.on_init(function()
   storage.crew = {}
+  storage.mate = {}
+  storage.bodies = {crew = storage.crew, mate = storage.mate}
 end)
 
 -- A body that outlives a save/load is the whole point, but a save made before
@@ -989,10 +998,11 @@ end)
 -- A sign saying "mining coal 28/100" outlives the directive that drew it if the
 -- server stops mid-job, and then hangs over him forever afterwards.
 local function tidy_up()
-  storage.crew = storage.crew or {}
-  Body.relabel() -- picks up a rename, among anything else that changed
-  local plan = Plan.status()
-  if plan.state ~= "running" then Body.sign(nil) end
+  Body.each(function()
+    Body.relabel() -- picks up a rename, among anything else that changed
+    local plan = Plan.status()
+    if plan.state ~= "running" then Body.sign(nil) end
+  end)
 end
 
 script.on_configuration_changed(tidy_up)

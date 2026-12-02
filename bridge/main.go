@@ -22,6 +22,7 @@ const version = "0.27.2"
 
 var (
 	address       = flag.String("rcon", "127.0.0.1:27015", "address of the game's RCON port")
+	bodyName      = flag.String("body", "crew", "body to control: crew or mate")
 	password      = flag.String("password", "", "RCON password (default: $CREWMATE_RCON_PASSWORD)")
 	save          = flag.String("save", "", "existing save to resume; omitted: generate a fresh session world")
 	executable    = flag.String("factorio", filepath.Join(home(), ".steam/steam/steamapps/common/Factorio/bin/x64/factorio"), "factorio executable")
@@ -128,6 +129,10 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
+	if *bodyName != "crew" && *bodyName != "mate" {
+		fmt.Fprintln(os.Stderr, "crewmate: -body must be crew or mate")
+		os.Exit(2)
+	}
 
 	argument := func(index int) string {
 		if index < len(arguments) {
@@ -175,12 +180,16 @@ func call(function, argument string) error {
 	if function == "" {
 		return fmt.Errorf("which function? e.g. crewmate call status")
 	}
-	var parsed any = map[string]any{}
+	parsed := map[string]any{}
 	if argument != "" {
 		if err := json.Unmarshal([]byte(argument), &parsed); err != nil {
 			return fmt.Errorf("argument is not JSON: %w", err)
 		}
 	}
+	if parsed == nil {
+		parsed = map[string]any{}
+	}
+	parsed["body"] = *bodyName
 	return withGame(func(game *Game) error {
 		result, err := game.Call(function, parsed)
 		if err != nil {
@@ -237,7 +246,7 @@ func directive(action, name, overrides string) error {
 	}
 
 	return withGame(func(game *Game) error {
-		spot, err := chosen.FindAnchor(game, nil)
+		spot, err := findAnchorForBody(game, chosen)
 		if err != nil {
 			return err
 		}
@@ -247,6 +256,7 @@ func directive(action, name, overrides string) error {
 		}
 		if chosen.Blueprint != "" {
 			raw, err := game.Call("blueprint_needs", map[string]any{
+				"body":      *bodyName,
 				"blueprint": chosen.Blueprint,
 				"supplies":  payload["requires"],
 			})
@@ -255,6 +265,7 @@ func directive(action, name, overrides string) error {
 			}
 			fmt.Printf("cost: %s\n", raw)
 		}
+		payload["body"] = *bodyName
 		result, err := game.Call("run_plan", payload)
 		if err != nil {
 			return err
@@ -262,6 +273,53 @@ func directive(action, name, overrides string) error {
 		fmt.Printf("started: %s\n", result)
 		return nil
 	})
+}
+
+func findAnchorForBody(game *Game, chosen *Directive) (Spot, error) {
+	if *bodyName == "crew" {
+		return chosen.FindAnchor(game, nil)
+	}
+	switch chosen.Anchor.Find {
+	case "":
+		raw, err := game.Call("status", map[string]any{"body": *bodyName})
+		if err != nil {
+			return Spot{}, err
+		}
+		var status struct {
+			Body struct {
+				Position Point `json:"position"`
+			} `json:"body"`
+		}
+		if err := json.Unmarshal(raw, &status); err != nil {
+			return Spot{}, err
+		}
+		return Spot{Position: status.Body.Position}, nil
+	case "pump_spot":
+		radius := chosen.Anchor.Radius
+		if radius == 0 {
+			radius = 64
+		}
+		request := map[string]any{"body": *bodyName, "radius": radius, "limit": 1}
+		if chosen.Blueprint != "" {
+			request["blueprint"], request["align"] = chosen.Blueprint, chosen.Align
+		}
+		raw, err := game.Call("pump_spots", request)
+		if err != nil {
+			return Spot{}, err
+		}
+		var found struct {
+			Spots []Spot `json:"spots"`
+		}
+		if err := json.Unmarshal(raw, &found); err != nil {
+			return Spot{}, err
+		}
+		if len(found.Spots) == 0 {
+			return Spot{}, fmt.Errorf("I cannot find a suitable spot within %d tiles", radius)
+		}
+		return found.Spots[0], nil
+	default:
+		return Spot{}, fmt.Errorf("no way to find %q", chosen.Anchor.Find)
+	}
 }
 
 func execute(command string) error {
@@ -389,6 +447,7 @@ func serve() error {
 	defer close(stopDaemon)
 	daemon := &Daemon{Address: *address, Password: secret(), Directives: *directives, Personalities: *personalities}
 	go daemon.Run(stopDaemon)
+	go runMateDaemon(daemon, stopDaemon)
 	if *campaign {
 		go (&Campaign{Daemon: daemon, StatusPath: filepath.Join(*data, "campaign-status.json"), Resume: *resume}).Run(stopDaemon)
 	}

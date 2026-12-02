@@ -24,17 +24,19 @@ mkdir -p "$pilot/bin" "$pilot/sessions"
 rcon_call() { CREWMATE_RCON_PASSWORD=$(cat "$state/rcon-password") "$binary" -rcon "$rcon" "$@"; }
 
 write_shim() {
-    cat > "$pilot/bin/crew" <<EOF
+    for body in crew mate; do
+    cat > "$pilot/bin/$body" <<EOF
 #!/usr/bin/env bash
-# Recorded entry point for the pilot. Usage: crew call NAME [JSON] | crew exec '/sc ...' | crew directive run NAME [JSON]
+# Recorded entry point for the $body pilot.
 set -o pipefail
 log="$pilot/actions.jsonl"
-out=\$(CREWMATE_RCON_PASSWORD=\$(cat "$state/rcon-password") "$binary" -rcon $rcon -directives "$repo/directives" "\$@" 2>&1); code=\$?
-python3 -c 'import json,sys,time; print(json.dumps({"t":time.strftime("%Y-%m-%dT%H:%M:%S%z"),"args":sys.argv[1:-2],"exit":int(sys.argv[-2]),"bytes":len(sys.argv[-1]),"head":sys.argv[-1][:400]}))' "\$@" "\$code" "\$out" >> "\$log"
+out=\$(CREWMATE_RCON_PASSWORD=\$(cat "$state/rcon-password") "$binary" -rcon $rcon -body $body -directives "$repo/directives" "\$@" 2>&1); code=\$?
+python3 -c 'import json,sys,time; print(json.dumps({"t":time.strftime("%Y-%m-%dT%H:%M:%S%z"),"body":sys.argv[1],"args":sys.argv[2:-2],"exit":int(sys.argv[-2]),"bytes":len(sys.argv[-1]),"head":sys.argv[-1][:400]}))' "$body" "\$@" "\$code" "\$out" >> "\$log"
 printf '%s\n' "\$out"
 exit \$code
 EOF
-    chmod +x "$pilot/bin/crew"
+    chmod +x "$pilot/bin/$body"
+    done
 }
 
 case ${1:-} in
@@ -56,7 +58,7 @@ world)
         -personalities "$repo/personalities" > "$state/bridge.log" 2>&1 &
     echo $! > "$pidfile"
     write_shim
-    echo "pilot world hosting (bridge PID $(cat "$pidfile")); shim: $pilot/bin/crew"
+    echo "pilot world hosting (bridge PID $(cat "$pidfile")); shims: $pilot/bin/crew $pilot/bin/mate"
     ;;
 run)
     write_shim
@@ -82,6 +84,27 @@ run)
         if [[ $(wc -l < "$log") -lt 20 ]]; then sleep 600; else sleep 10; fi
     done
     ;;
+run-mate)
+    write_shim
+    mkdir -p "$pilot/mate"
+    rm -f "$pilot/STOP-MATE"
+    n=0
+    while [[ ! -f "$pilot/STOP-MATE" && ! -f "$pilot/STOP" ]]; do
+        n=$((n + 1))
+        log="$pilot/sessions/mate-$(date +%Y%m%d-%H%M%S)-$n.jsonl"
+        if [[ $n -eq 1 && ! -f "$pilot/mate/session-started" ]]; then
+            touch "$pilot/mate/session-started"
+            prompt=$(cat "$repo/docs/PILOT-MATE.md")
+            (cd "$pilot/mate" && PATH="$pilot/bin:$PATH" codex exec --json --skip-git-repo-check \
+                -s workspace-write -c sandbox_workspace_write.network_access=true "$prompt") > "$log" 2>&1 || true
+        else
+            (cd "$pilot/mate" && PATH="$pilot/bin:$PATH" codex exec resume --last --json --skip-git-repo-check \
+                -c sandbox_workspace_write.network_access=true \
+                "Continue as Mate per docs/PILOT-MATE.md. Read ../journal.md and ../mailbox.md. Keep playing until victory or STOP-MATE.") > "$log" 2>&1 || true
+        fi
+        if [[ $(wc -l < "$log") -lt 20 ]]; then sleep 600; else sleep 10; fi
+    done
+    ;;
 status)
     [[ -f "$pilot/RESULT" ]] && echo "result: $(cat "$pilot/RESULT")"
     echo "actions: $(wc -l < "$pilot/actions.jsonl" 2>/dev/null || echo 0)"
@@ -89,5 +112,5 @@ status)
     tail -20 "$pilot/journal.md" 2>/dev/null || true
     ;;
 *)
-    echo "usage: $0 world|run|status" >&2; exit 2 ;;
+    echo "usage: $0 world|run|run-mate|status" >&2; exit 2 ;;
 esac

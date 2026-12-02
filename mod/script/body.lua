@@ -9,6 +9,7 @@ local Voice = require("script.voice")
 -- its own, and an operator -- a person, or a model asked for help -- is the
 -- exception rather than the thing driving it.
 local NAME = "Crew"
+local active = "crew"
 local COLOR = {r = 0.85, g = 0.55, b = 0.30}
 local ARRIVAL = 1.5      -- tiles; close enough to call it arrived
 local FOLLOW_GAP = 4     -- tiles; how far behind a player it trails
@@ -30,6 +31,63 @@ local function crew()
   return storage.crew
 end
 
+local function named_states()
+  storage.crew = storage.crew or {}
+  storage.mate = storage.mate or {}
+  storage.bodies = storage.bodies or {crew = storage.crew, mate = storage.mate}
+  if active == "mate" then
+    storage.bodies.crew, storage.bodies.mate = storage.mate, storage.crew
+  else
+    storage.bodies.crew, storage.bodies.mate = storage.crew, storage.mate
+  end
+  return storage.bodies
+end
+
+-- Existing saves keep Crew in storage.crew. While a Mate operation runs, swap
+-- the active state into that legacy slot so every existing verb uses its own
+-- plan, pockets, path, and job without a second implementation.
+function Body.with(name, action)
+  named_states()
+  name = name or "crew"
+  if name ~= "crew" and name ~= "mate" then error("unknown body: " .. tostring(name)) end
+  local previous = active
+  if name == previous then return action() end
+  local original = storage.crew or {}
+  local other = storage.mate or {}
+  if name == "mate" then
+    other.personalities = original.personalities
+    other.catalogue = original.catalogue
+  end
+  storage.crew, storage.mate, active = other, original, name
+  Voice.context(active)
+  local success, a, b, c = pcall(action)
+  storage.crew, storage.mate, active = original, other, previous
+  Voice.context(active)
+  if not success then error(a) end
+  return a, b, c
+end
+
+function Body.each(action)
+  named_states()
+  local mate_state = storage.bodies.mate
+  Body.with("crew", function() action("crew") end)
+  if mate_state and (mate_state.body or mate_state.respawn_at or mate_state.job or mate_state.plan) then
+    Body.with("mate", function() action("mate") end)
+  end
+end
+
+function Body.name()
+  return active == "mate" and "Mate" or NAME
+end
+
+function Body.current()
+  return active
+end
+
+function Body.shared()
+  return named_states().crew
+end
+
 local function label(body)
   local state = crew()
   if state.label and rendering.get_object_by_id(state.label) then
@@ -37,7 +95,7 @@ local function label(body)
   end
   local object = rendering.draw_text
   {
-    text = NAME,
+    text = Body.name(),
     surface = body.surface,
     target = {entity = body, offset = {0, -2.4}},
     color = COLOR,
@@ -75,7 +133,7 @@ function Body.spawn(surface, position, force)
   local body = surface.create_entity{name = "character", position = spot, force = force}
   if not body then return nil, "no room to spawn a character there" end
 
-  body.color = COLOR
+  body.color = active == "mate" and {r = 0.35, g = 0.70, b = 0.90} or COLOR
   state.body = body
   state.goal = nil
   state.goal_gap = nil
@@ -97,8 +155,14 @@ function Body.ensure(force)
   if body then return body end
   local surface = game.surfaces.nauvis
   local position = {x = 0, y = 0}
+  if active == "mate" then
+    local first = storage.mate and storage.mate.body
+    if first and first.valid then
+      surface, position = first.surface, first.position
+    end
+  end
   for _, player in pairs(game.connected_players) do
-    if player.character then
+    if player.character and active ~= "mate" then
       surface, position = player.surface, player.position
       break
     end
@@ -185,21 +249,23 @@ function Body.walk_to(position, radius)
 end
 
 script.on_event(defines.events.on_script_path_request_finished, function(event)
-  local state = crew()
-  if state.path_request ~= event.id then return end
-  state.path_request = nil
-  if event.try_again_later then
-    state.path_result = "try again later"
+  Body.each(function()
+    local state = crew()
+    if state.path_request ~= event.id then return end
+    state.path_request = nil
+    if event.try_again_later then
+      state.path_result = "try again later"
     -- Steering straight at the goal is the fallback, and it is the one that
     -- walks into things. Clear the throttle so the next tick asks again rather
     -- than steering blind for the full retry window.
     state.path = nil
     state.path_asked = nil
-    return
-  end
-  state.path = event.path
-  state.path_step = 1
-  state.path_result = event.path and ("found " .. #event.path) or "no path"
+      return
+    end
+    state.path = event.path
+    state.path_step = 1
+    state.path_result = event.path and ("found " .. #event.path) or "no path"
+  end)
 end)
 
 function Body.follow(player)
@@ -469,7 +535,7 @@ function Body.pin(force_redraw)
   -- earlier version guarded on is_chunk_charted and so refused to pin the body
   -- in the one situation the pin exists for.
   state.pin = body.force.add_chart_tag(body.surface,
-    {position = body.position, icon = PIN_ICON, text = NAME})
+    {position = body.position, icon = PIN_ICON, text = Body.name()})
 end
 
 -- Whether the pin is wanted at all; returns the state it ended up in.
@@ -482,25 +548,29 @@ function Body.pin_enabled(wanted)
 end
 
 script.on_event(defines.events.on_tick, function()
-  local state = crew()
-  local body = Body.get()
-  if game.tick % PIN_EVERY == 0 then Body.pin() end
-  if body then
-    step(state, body)
-  elseif state.respawn_at and game.tick >= state.respawn_at then
-    state.respawn_at = nil
-    local body, err = Body.ensure()
-    Body.say(body and "back on my feet." or ("cannot respawn: " .. err), body and "life" or "error")
-  end
+  Body.each(function()
+    local state = crew()
+    local body = Body.get()
+    if game.tick % PIN_EVERY == 0 then Body.pin() end
+    if body then
+      step(state, body)
+    elseif state.respawn_at and game.tick >= state.respawn_at then
+      state.respawn_at = nil
+      local made, err = Body.ensure()
+      Body.say(made and "back on my feet." or ("cannot respawn: " .. err), made and "life" or "error")
+    end
+  end)
 end)
 
 script.on_event(defines.events.on_entity_died, function(event)
-  local state = crew()
-  if state.body and event.entity == state.body then
-    state.body = nil
-    state.respawn_at = game.tick + RESPAWN_DELAY
-    Body.say("I died. Back in ten seconds.", "life")
-  end
+  Body.each(function()
+    local state = crew()
+    if state.body and event.entity == state.body then
+      state.body = nil
+      state.respawn_at = game.tick + RESPAWN_DELAY
+      Body.say("I died. Back in ten seconds.", "life")
+    end
+  end)
 end, {{filter = "name", name = "character"}})
 
 Body.NAME = NAME

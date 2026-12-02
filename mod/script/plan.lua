@@ -1907,12 +1907,7 @@ function Plan.on_first_tick(action)
   once[#once + 1] = action
 end
 
-script.on_nth_tick(TICK_RATE, function()
-  if not done_once then
-    done_once = true
-    for _, action in pairs(once) do pcall(action) end
-  end
-
+local function tick_body()
   -- What it does when nobody has asked for anything. Both of these are cheap
   -- checks and neither of them asks anything outside the game.
   local running = crew().plan and crew().plan.state == "running"
@@ -1988,6 +1983,14 @@ script.on_nth_tick(TICK_RATE, function()
 
   local ok, err = pcall(handler, plan, body, step)
   if not ok then fail(plan, tostring(err)) end
+end
+
+script.on_nth_tick(TICK_RATE, function()
+  if not done_once then
+    done_once = true
+    for _, action in ipairs(once) do pcall(action) end
+  end
+  Body.each(tick_body)
 end)
 
 return Plan
