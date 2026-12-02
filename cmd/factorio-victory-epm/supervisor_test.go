@@ -886,3 +886,17 @@ func TestPairedPacksIgnoresLabsMissingTheOtherPack(t *testing.T) {
 		t.Fatalf("reflex should craft red for the green labs, got %+v", d)
 	}
 }
+
+func TestScienceReflexCraftsTheMissingPackFirst(t *testing.T) {
+	o := observation{}
+	o.Probe.CurrentResearch = "advanced-material-processing"
+	o.Probe.CurrentIngredients = luaList[string]{"automation-science-pack", "logistic-science-pack"}
+	o.Probe.Labs = map[string]int{"missing_science_packs": 5}
+	o.Probe.LabPacks = map[string]int{"automation-science-pack": 192}
+	o.Probe.LabInventories = luaList[map[string]any]{{"automation-science-pack": 83.0, "powered": true}, {"automation-science-pack": 30.0, "powered": true}}
+	o.Recipes.Names = []string{"automation-science-pack", "logistic-science-pack"}
+	d, ok := scienceReflex(o)
+	if !ok || d.Item != "logistic-science-pack" {
+		t.Fatalf("labs full of red need green first, got %+v", d)
+	}
+}

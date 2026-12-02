@@ -551,7 +551,11 @@ func scienceReflex(o observation) (decision, bool) {
 	if o.Probe.CurrentResearch == "" || o.Probe.Labs["missing_science_packs"] == 0 {
 		return decision{}, false
 	}
-	for _, pack := range o.Probe.CurrentIngredients {
+	// Most-missing pack first: with red in every lab and green in none, every
+	// red count pairs to zero, but green is what the labs are waiting on.
+	packs := slices.Clone([]string(o.Probe.CurrentIngredients))
+	slices.SortStableFunc(packs, func(a, b string) int { return o.Probe.LabPacks[a] - o.Probe.LabPacks[b] })
+	for _, pack := range packs {
 		// Labs already holding this pack are waiting on another one; servicing
 		// or crafting more of it is wasted work (live: 60 red held, green missing).
 		if pairedPacks(o.Probe, pack) >= 10 {
