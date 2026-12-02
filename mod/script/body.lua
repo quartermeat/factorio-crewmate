@@ -78,15 +78,16 @@ function Body.spawn(surface, position, force)
   body.color = COLOR
   state.body = body
   state.goal = nil
+  state.goal_gap = nil
   state.follow = nil
   state.stuck_since = nil
   state.closest_gap = nil
+  state.progress_target = nil
   state.sidesteps = nil
   state.path = nil
   state.path_step = nil
   state.path_request = nil
   state.path_asked = nil
-  state.last_position = body.position
   label(body)
   return body
 end
@@ -131,6 +132,8 @@ function Body.walk_to(position, radius)
     state.path_request = nil
     state.path_asked = nil
     state.sidesteps = 0
+    state.progress_target = nil
+    state.stuck_since = nil
   end
   if same_goal and not repath and (state.path or state.path_request) then
     return -- already heading there, with a path or one on the way
@@ -142,10 +145,12 @@ function Body.walk_to(position, radius)
   end
 
   state.goal = goal
+  state.goal_gap = math.min(radius or ARRIVAL, ARRIVAL)
   state.follow = nil
   if not same_goal then
     state.stuck_since = nil
     state.closest_gap = nil
+    state.progress_target = nil
     state.sidesteps = nil
     state.path = nil
     state.path_step = nil
@@ -201,8 +206,10 @@ function Body.follow(player)
   local state = crew()
   state.follow = player and player.index or nil
   state.goal = nil
+  state.goal_gap = nil
   state.stuck_since = nil
   state.closest_gap = nil
+  state.progress_target = nil
   state.sidesteps = nil
   state.path = nil
   state.path_step = nil
@@ -219,6 +226,7 @@ end
 function Body.halt()
   local state = crew()
   state.goal = nil
+  state.goal_gap = nil
   state.follow = nil
   state.path = nil
   state.path_step = nil
@@ -287,7 +295,7 @@ local function target_of(state)
     state.follow = nil
     return nil
   end
-  if state.goal then return state.goal, ARRIVAL end
+  if state.goal then return state.goal, state.goal_gap or ARRIVAL end
   return nil
 end
 
@@ -329,10 +337,12 @@ local function step(state, body)
   if distance(body.position, target) <= gap then
     body.walking_state = {walking = false}
     state.goal = nil
+    state.goal_gap = nil
     state.path = nil
     state.path_step = nil
     state.stuck_since = nil
     state.closest_gap = nil
+    state.progress_target = nil
     state.sidesteps = nil
     state.path_request = nil
     return
@@ -343,12 +353,20 @@ local function step(state, body)
   local next_position = state.goal and waypoint(state, body) or nil
   local direction = heading(body.position, next_position or target)
 
-  -- Progress is getting closer to where it is going, not merely moving. A body
-  -- pinned against a tree shuffles constantly and arrives never, so measuring
-  -- movement would call that progress and never notice anything was wrong.
+  -- A detour can move away from the final goal while correctly following a
+  -- path. Count progress toward the current waypoint instead. Mere movement
+  -- along a shore or wall does not clear the pinned timer.
   local gap_now = distance(body.position, target)
-  if state.closest_gap == nil or gap_now < state.closest_gap - REAL_PROGRESS then
-    state.closest_gap = gap_now
+  local progress_target = next_position or target
+  local progress_gap = distance(body.position, progress_target)
+  if not state.progress_target or distance(state.progress_target, progress_target) > 0.05 then
+    state.progress_target = {x = progress_target.x, y = progress_target.y}
+    state.closest_gap = progress_gap
+    state.stuck_since = game.tick
+    state.sidesteps = 0
+  elseif progress_gap < (state.closest_gap or progress_gap) - REAL_PROGRESS then
+    state.closest_gap = progress_gap
+    state.stuck_since = game.tick
     if (state.sidesteps or 0) > 0 then
       state.sidesteps = 0
       Voice.forget("stuck")
@@ -380,14 +398,6 @@ local function step(state, body)
   direction = (direction + SIDESTEP_TURNS[math.min((state.sidesteps or 0) + 1, #SIDESTEP_TURNS)]) % 16
   body.walking_state = {walking = true, direction = direction}
 
-  if state.last_position and distance(body.position, state.last_position) < 0.05 then
-    state.stuck_since = state.stuck_since or game.tick
-  else
-    -- Moving again clears the pinned timer, but not the shuffle count: only
-    -- closing the distance above counts as actually getting somewhere.
-    state.stuck_since = nil
-  end
-  state.last_position = {x = body.position.x, y = body.position.y}
 end
 
 -- A player-less character will not hold the mining animation: the engine clears

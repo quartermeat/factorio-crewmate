@@ -293,7 +293,7 @@ HANDLERS.goto_position = function(plan, body, step)
     advance(plan)
     return
   end
-  Body.walk_to(target)
+  Body.walk_to(target, step.within or 3)
 end
 
 -- Where the person who asked is standing: the one who gave the job if they are
@@ -1250,6 +1250,72 @@ end
 -- "Make a stone furnace" is a want, not a plan. This turns it into one: work out
 -- what it would take, subtract what is in its pockets, and splice the digging in
 -- ahead of the crafting. The plan is data, so a step can write more steps.
+local MAX_MAKE_SMELTS = 3
+
+-- Reuse the smelt directive's physical loop when a recipe tree runs out of
+-- plates. The bridge has already flattened includes by the time this code runs,
+-- so this is the same furnace/mine/insert/wait/take/jump sequence as plain
+-- smelt, with private labels and a target based on the actual shortfall.
+local function splice_plate_smelting(plan, body, step, item, missing)
+  local supported, unsupported = nil, {}
+  for _, entry in ipairs(missing) do
+    local recipe, ore = Craft.smelting(body.force, entry.name)
+    local plate = entry.name == "iron-plate" or entry.name == "copper-plate"
+    if not supported and plate and recipe and Craft.MINEABLE[ore] then
+      supported = {plate = entry.name, ore = ore, count = entry.count}
+    elseif not plate or not recipe or not Craft.MINEABLE[ore] then
+      unsupported[#unsupported + 1] = string.format("%d %s", entry.count, entry.name)
+    end
+  end
+  if #unsupported > 0 or not supported then
+    local list = {}
+    for _, entry in ipairs(missing) do list[#list + 1] = string.format("%d %s", entry.count, entry.name) end
+    return nil, string.format("%s needs %s, and I cannot make those by hand",
+      item, table.concat(list, ", "))
+  end
+  step.smelt_attempts = (step.smelt_attempts or 0) + 1
+  if step.smelt_attempts > MAX_MAKE_SMELTS then
+    return nil, string.format("%s still needs %s after %d smelting attempts",
+      item, supported.plate, MAX_MAKE_SMELTS)
+  end
+
+  plan.make_smelt_id = (plan.make_smelt_id or 0) + 1
+  local label = "__make_smelt_" .. plan.make_smelt_id
+  local oven = label .. "_oven"
+  local reach = step.radius or 512
+  local target = Craft.carrying(body, supported.plate) + supported.count
+  -- A craft can pause here after starting part of its batch. Its absolute
+  -- target belongs to that step, not to the furnace craft inserted ahead of it.
+  if step["do"] == "craft" then
+    step.craft_target = plan.craft_target
+    plan.craft_target, plan.craft_started = nil, nil
+  end
+  local steps = {
+    {["do"] = "make", item = "stone-furnace", count = 1, radius = reach},
+    {["do"] = "place", entity = "stone-furnace", near = "body", as = oven},
+    {["do"] = "label", name = label},
+    {["do"] = "mine", resource = "coal", item = "coal", amount = 15, radius = reach,
+      when = {carrying = {item = "coal", less_than = 1}}},
+    {["do"] = "mine", resource = supported.ore, item = supported.ore, amount = 25, radius = reach,
+      when = {carrying = {item = supported.ore, less_than = 1}}},
+    {["do"] = "insert", into = "stone-furnace", at = oven, item = "coal", count = 15,
+      optional = true},
+    {["do"] = "insert", into = "stone-furnace", at = oven, item = supported.ore, count = 25,
+      optional = true},
+    {["do"] = "wait", ticks = 600},
+    {["do"] = "take", from = "stone-furnace", at = oven, item = supported.plate,
+      optional = true},
+    {["do"] = "jump", to = label, limit = (plan.jumps or 0) + 400,
+      when = {carrying = {item = supported.plate, less_than = target}}},
+  }
+  for offset, extra in ipairs(steps) do table.insert(plan.steps, plan.index + offset - 1, extra) end
+  plan.step_started = game.tick
+  record(plan, "smelting", string.format("%d %s for %s", supported.count, supported.plate, item))
+  announce(string.format("%s needs %d more %s -- smelting them first.",
+    item, supported.count, supported.plate), "goal", "make:" .. item)
+  return true
+end
+
 HANDLERS.make = function(plan, body, step)
   local item = step.item
   local count = step.count or 1
@@ -1270,12 +1336,9 @@ HANDLERS.make = function(plan, body, step)
   if not plan_for then return fail(plan, err) end
 
   if #plan_for.cannot_make > 0 then
-    local list = {}
-    for _, entry in pairs(plan_for.cannot_make) do
-      list[#list + 1] = string.format("%d %s", entry.count, entry.name)
-    end
-    return fail(plan, string.format("%s needs %s, and I cannot make those by hand",
-      item, table.concat(list, ", ")))
+    local spliced, why = splice_plate_smelting(plan, body, step, item, plan_for.cannot_make)
+    if not spliced then return fail(plan, why) end
+    return
   end
 
   local inserted = {}
@@ -1331,12 +1394,12 @@ HANDLERS.craft = function(plan, body, step)
   end
   -- `count` is how many MORE to craft, so the target is fixed on the way in and
   -- whatever was already carried does not satisfy it.
-  plan.craft_target = plan.craft_target or (carrying + wanted)
+  plan.craft_target = plan.craft_target or step.craft_target or (carrying + wanted)
   if carrying >= plan.craft_target and not busy then
     Body.sign(nil)
     record(plan, "made", string.format("%d %s", carrying, item))
     announce(string.format("made %d %s.", wanted, item), "milestone")
-    plan.craft_target, plan.craft_started = nil, nil
+    plan.craft_target, plan.craft_started, step.craft_target = nil, nil, nil
     advance(plan)
     return
   end
@@ -1353,7 +1416,12 @@ HANDLERS.craft = function(plan, body, step)
     -- budgeted (notably recipes producing multiple items). Recheck what is in
     -- the pockets and gather only the remaining raw inputs before retrying.
     local needed = Craft.requirements(body, item, plan.craft_target - carrying, true)
-    if needed and #needed.mine > 0 and #needed.cannot_make == 0 then
+    if needed and #needed.cannot_make > 0 then
+      local spliced, reason = splice_plate_smelting(plan, body, step, item, needed.cannot_make)
+      if not spliced then return fail(plan, reason) end
+      return
+    end
+    if needed and #needed.mine > 0 then
       for index = #needed.mine, 1, -1 do
         local entry = needed.mine[index]
         table.insert(plan.steps, plan.index, {
