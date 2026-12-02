@@ -13,7 +13,7 @@ Your PATH has `crew`, a recorded wrapper. Every call is logged to `actions.jsonl
 - `crew call NAME '{json}'` calls the mod's remote interface. Useful ones: `status`, `plan_status`, `job_status`, `job_stop`, `queue_research`, `run_plan` (a list of steps), `carrying`, `craftable`, `find_resource`, `catalogue`. Read `~/work/factorio-crewmate/mod/script/api.lua` for the full interface, and `mod/script/plan.lua` (HANDLERS.*) for plan step verbs.
 - `crew directive run NAME '{params}'` runs a directive from `~/work/factorio-crewmate/directives/*.json`. These are earlier scripted building blocks; several use `make`, which hand-crafts, so check the ledger before using one.
 - `crew exec '/sc rcon.print(...)'` runs read-only state queries.
-- Plans run asynchronously. Start one, then poll `crew call plan_status` every 30 to 120 seconds, using `sleep` between polls. Do not busy-loop.
+- Plans run asynchronously. Start one, then poll `crew call plan_status` every 30 to 120 seconds, using `sleep` between polls. Do not busy-loop. On every poll, also read new entries in `mailbox.md`: the owner's EPM posts urgent orders there (defense, halts), and they override your current plan.
 
 ## Journal
 Keep `journal.md` in your working directory. After each milestone or failure, append: time, game tick, what you did, what happened, the ledger count, and the next step. When you resume, read it first.
