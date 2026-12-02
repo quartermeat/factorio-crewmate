@@ -16,7 +16,7 @@ Your PATH has `crew`, a recorded wrapper. Every call is logged to `actions.jsonl
 - Plans run asynchronously. Start one, then poll `crew call plan_status` every 30 to 120 seconds, using `sleep` between polls. Do not busy-loop. On every poll, also read new entries in `mailbox.md`: the owner's EPM posts urgent orders there (defense, halts), and they override your current plan.
 
 ## Journal
-Keep `journal.md` in your working directory. After each milestone or failure, append: time, game tick, what you did, what happened, the ledger count, and the next step. When you resume, read it first.
+Keep `journal.md` in your working directory. After each milestone or failure (not every poll), append one entry: a `## time · tick` heading, then one or two sentences on what you did, what happened and the next step, then the ledger line. Never append a ledger line alone. When you resume, read it first.
 
 ## Teammate
 A second Codex bot may join as your crewmate with its own body. Coordinate through `mailbox.md`: append short messages that name who they are from and to. Split work (for example, you build production while it explores and mines) and never give the same body two orders.
