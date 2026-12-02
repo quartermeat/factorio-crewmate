@@ -4,6 +4,8 @@
 #
 #   scripts/pilot.sh world   save + back up the campaign world, stop the scripted
 #                            campaign and EPM, host a fresh world (no -campaign)
+#   scripts/pilot.sh restart reload the same pilot world on the current code (mod
+#                            edits, new verbs), backing up the save first
 #   scripts/pilot.sh run     keep a Codex session playing until victory or STOP
 #   scripts/pilot.sh status  pilot state, last actions, hand-craft ledger
 #
@@ -60,6 +62,23 @@ world)
     write_shim
     echo "pilot world hosting (bridge PID $(cat "$pidfile")); shims: $pilot/bin/crew $pilot/bin/mate"
     ;;
+restart)
+    save=$(tr '\0' '\n' < "/proc/$(cat "$state/data/server.pid")/cmdline" | grep -A1 -x -- '--start-server' | tail -1)
+    [[ -f "$save" ]] || { echo "running save not found" >&2; exit 1; }
+    rcon_call exec "/server-save"
+    sleep 3
+    cp -p "$save" "${save%.zip}-before-restart-$(date +%Y%m%d-%H%M%S).zip"
+    kill -TERM "$(cat "$pidfile")"
+    for _ in $(seq 1 60); do kill -0 "$(cat "$pidfile")" 2>/dev/null || break; sleep 1; done
+    (cd "$repo/bridge" && go build -o "$binary" .)
+    CREWMATE_RCON_PASSWORD=$(cat "$state/rcon-password") \
+        "$binary" serve -chat=false -save "$save" -data "$state/data" -mods "$state/mods" \
+        -rcon "$rcon" -port "$port" -directives "$repo/directives" \
+        -personalities "$repo/personalities" > "$state/bridge.log" 2>&1 &
+    echo $! > "$pidfile"
+    write_shim
+    echo "pilot world reloaded from $save (bridge PID $(cat "$pidfile"))"
+    ;;
 run)
     write_shim
     rm -f "$pilot/STOP"
@@ -112,5 +131,5 @@ status)
     tail -20 "$pilot/journal.md" 2>/dev/null || true
     ;;
 *)
-    echo "usage: $0 world|run|run-mate|status" >&2; exit 2 ;;
+    echo "usage: $0 world|restart|run|run-mate|status" >&2; exit 2 ;;
 esac
