@@ -7,6 +7,7 @@
 #   scripts/pilot.sh restart reload the same pilot world on the current code (mod
 #                            edits, new verbs), backing up the save first
 #   scripts/pilot.sh run     keep a Codex session playing until victory or STOP
+#   scripts/pilot.sh run-carl  local Carl pilots the existing world (no server restart)
 #   PILOT_AGENT=claude scripts/pilot.sh run|run-mate   Claude pilots (usage-limit fallback)
 #   scripts/pilot.sh status  pilot state, last actions, hand-craft ledger
 #
@@ -109,6 +110,8 @@ restart)
     echo "pilot world reloaded from $save (bridge PID $(cat "$pidfile"))"
     ;;
 run)
+    exec 9>"$pilot/crew-controller.lock"
+    flock -n 9 || { echo "Crew already has a pilot" >&2; exit 1; }
     write_shim
     rm -f "$pilot/STOP"
     n=0
@@ -123,6 +126,12 @@ run)
         # Back off when Codex exits fast (usage limit or error) so the loop never spins.
         if [[ $(wc -l < "$log") -lt 20 ]]; then sleep 600; else sleep 10; fi
     done
+    ;;
+run-carl)
+    exec 9>"$pilot/crew-controller.lock"
+    flock -n 9 || { echo "Crew already has a pilot" >&2; exit 1; }
+    [[ ! -e "$pilot/STOP" ]] || { echo "STOP exists; waiting for explicit resume" >&2; exit 0; }
+    exec python3 "$repo/scripts/pilot_carl.py"
     ;;
 run-mate)
     write_shim
@@ -144,5 +153,5 @@ status)
     tail -20 "$pilot/journal.md" 2>/dev/null || true
     ;;
 *)
-    echo "usage: $0 world|restart|run|run-mate|status" >&2; exit 2 ;;
+    echo "usage: $0 world|restart|run|run-carl|run-mate|status" >&2; exit 2 ;;
 esac

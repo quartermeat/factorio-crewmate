@@ -1,5 +1,37 @@
 # Pilot brief: you control Crew in Factorio
 
+## Local Carl pilot (existing world)
+
+`scripts/pilot.sh run-carl` runs the installed Carl Ollama harness against the
+**already running** campaign bridge. It does not start, stop, rebuild, reload, or
+save the server. It does not replace the Codex/Claude `run` or Mate `run-mate`
+paths. Use the same `CREWMATE_CAMPAIGN_HOME` and `CREWMATE_PILOT_HOME` as the
+current campaign; the defaults are `~/.local/share/crewmate-campaign` and
+`~/.local/state/factorio-pilot`. The model defaults to `gemma4:26b`; set
+`PILOT_CARL_MODEL` to another installed Ollama model if desired.
+
+Before starting Carl, stop the existing **Crew** pilot service/process and wait
+for it to exit. Leave Mate and the Factorio bridge running. Check the current
+world and mailbox. The Carl runner and the updated Codex runner share
+`crew-controller.lock`, so a second new controller exits. An old, unupdated
+controller cannot hold that lock; stop it explicitly during this handoff. If
+`$CREWMATE_PILOT_HOME/STOP` exists, the runner refuses to start. Remove it only
+when deliberately resuming. To stop Carl, create that `STOP` file and wait for
+the runner to exit. `RESULT` records victory after a fresh game query.
+
+Carl reads the live research queue, Crew inventory, factory inventories, the last
+plan outcome and the latest mailbox message. It directs physical item transfers,
+building placement, assembler recipes and research through validated game verbs.
+Each decision and subsequent plan outcome goes into `carl-events.jsonl`. Carl
+runs inside a temporary filesystem view with the real home hidden. The supervisor
+holds the game connection. Carl uses the local model and has no handcraft action.
+
+Install `ops/pilot/factorio-carl-pilot.service` into `~/.config/systemd/user/`,
+reload the user daemon, then enable and start the unit after releasing Crew.
+Check `systemctl --user status factorio-carl-pilot` and tail the event log.
+A new action records the previous plan's completed steps and the current research
+fraction. Compare consecutive records to verify materials moved and research advanced.
+
 You are the pilot. You play Factorio 2.1 with Space Age through Crew, a character body in a live game that the owner watches over VNC. Your goal is to **win the game** (Space Age victory: `game.finished` or `game.finished_but_continuing` becomes true). The owner will later turn your recorded run into a script, so play deliberately and keep your journal precise.
 
 ## Rules
