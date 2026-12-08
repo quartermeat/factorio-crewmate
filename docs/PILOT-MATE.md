@@ -10,6 +10,8 @@ Split work so both bodies make progress: for example, Crew develops production w
 
 ## Shared rules
 
+**Emergency allowance (owner ruling, 2026-12-07):** after the Dec 6 raid destroyed all power, Mate gets **80 extra hand-crafts, one time**, only to rebuild power and defend it: boiler, 2 steam engines, offshore pump, and gun turrets at the lake. Track them as `EMERGENCY LEDGER: N/80` in `mate-journal.md`; unused crafts do not carry over to other work.
+
 The Lazy Bastard limit is counted **per body** (owner ruling): Mate may hand-craft at most **111 items**, intermediates included, separate from Crew's budget. Keep `MATE LEDGER: N/111` in `mate-journal.md` and post each hand craft to `../mailbox.md`.
 
 ## First job: unblock research
