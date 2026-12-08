@@ -23,6 +23,34 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(options[0]["action"], "transfer")
         self.assertEqual(pilot_carl.validate({"option":0}, {**observation,"lab_options":options})[1]["steps"][-1]["do"], "insert")
 
+    def test_unpowered_target_is_refused(self):
+        obs = {**OBS, "machines":[{**OBS["machines"][0], "unpowered":True}, OBS["machines"][1]]}
+        with self.assertRaisesRegex(ValueError, "no power"):
+            pilot_carl.validate({"action":"insert","target":20,"count":2,"item":"logistic-science-pack"}, obs)
+
+    def test_alerts_flag_missing_power_plant(self):
+        obs = {**OBS, "machines":[{**OBS["machines"][0], "unpowered":True}], "power":{"steam-engine":0,"solar-panel":2}}
+        found = pilot_carl.alerts(obs)
+        self.assertTrue(any("POWER PLANT GONE" in a for a in found))
+        self.assertTrue(any("1 of 1" in a for a in found))
+        self.assertEqual(pilot_carl.alerts({**OBS, "power":{"steam-engine":2}}), [])
+
+    def test_assign_posts_once_to_mailbox(self):
+        self.assertEqual(pilot_carl.validate({"action":"assign","task":"  build  turrets at the lake "}, OBS),
+                         ("assign", "build turrets at the lake"))
+        with self.assertRaises(ValueError):
+            pilot_carl.validate({"action":"assign","task":"x"}, OBS)
+        with tempfile.TemporaryDirectory() as d:
+            old = pilot_carl.PILOT
+            pilot_carl.PILOT = Path(d)
+            try:
+                pilot_carl.assignment("build turrets at the lake")
+                self.assertIn("To: Mate** ·", (Path(d) / "mailbox.md").read_text())
+                with self.assertRaisesRegex(ValueError, "already has"):
+                    pilot_carl.assignment("build turrets at the lake")
+            finally:
+                pilot_carl.PILOT = old
+
     def test_insert_uses_exact_observed_lab(self):
         command, args = pilot_carl.validate({"action":"insert","target":20,"count":2,"item":"logistic-science-pack"}, OBS)
         self.assertEqual(command,"run_plan")
