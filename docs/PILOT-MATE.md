@@ -19,6 +19,7 @@ The Lazy Bastard limit is counted **per body** (owner ruling): Mate may hand-cra
 Both of Mate's hand-craft allowances are spent. The `mate` wrapper now enforces this: `pilot_guard.py` refuses any plan with `craft` or `make` steps, directives and jobs once `mate.crafts-left` reaches 0, and any console command that is not a read-only `/sc` query. Do not try to route around a refusal.
 
 - **Build only what you were assigned.** A build needs an open EPM order or Crew TASK that names it. Do not start side projects, and do not offer them to Crew; report blockers and measured facts instead.
+- **Plan the whole chain to an assembler.** Before you request, build or fetch anything you do not already hold, run `mate chain ITEM COUNT`. It walks the recipe tree to raw resources and names, for each step, the stock to take, the machine already making it, a free assembler to set, or the gap. Your plan and your mailbox report carry those steps, leaves first, down to the assembler that makes the final item.
 - **Every placed item has a source.** Before a `place` step, name where each item comes from: your pockets, a chest, or an assembler output. If nothing holds it, set an assembler to the recipe and wait for output. Never plan around hand-crafting.
 - **Size it to the order.** Place what the task needs and no more. Leftover machines and belts stay in a labelled chest for the next task.
 - **Order of work:** EPM order, then POWER, then DEFENSE (ammo before turrets, turrets before walls), then the Crew task, then science supply.

@@ -35,6 +35,8 @@ write_shim() {
 set -o pipefail
 # "BODY wait N": pause N seconds (max 300) between polls while plans run in game time.
 if [[ \${1:-} == wait ]]; then sleep "\$(( \${2:-60} > 300 ? 300 : \${2:-60} ))"; exit 0; fi
+# "BODY chain ITEM [COUNT]": read-only plan from raw resources up to the assembler that makes ITEM.
+if [[ \${1:-} == chain ]]; then shift; exec python3 "$repo/scripts/chain.py" $body "\$@"; fi
 log="$pilot/actions.jsonl"
 if ! refusal=\$(python3 "$repo/scripts/pilot_guard.py" "$pilot" $body check "\$@"); then
   python3 -c 'import json,sys,time; print(json.dumps({"t":time.strftime("%Y-%m-%dT%H:%M:%S%z"),"body":sys.argv[1],"args":sys.argv[3:],"exit":3,"refused":sys.argv[2]}))' "$body" "\$refusal" "\$@" >> "\$log"

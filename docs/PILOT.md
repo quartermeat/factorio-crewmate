@@ -34,6 +34,13 @@ fraction. Compare consecutive records to verify materials moved and research adv
 
 You are the pilot. You play Factorio 2.1 with Space Age through Crew, a character body in a live game that the owner watches over VNC. Your goal is to **win the game** (Space Age victory: `game.finished` or `game.finished_but_continuing` becomes true). The owner will later turn your recorded run into a script, so play deliberately and keep your journal precise.
 
+## Build discipline (owner ruling, 2026-12-08) — applies to Crew and Mate
+
+- **Lazy Bastard is enforced.** Each body's shim runs `pilot_guard.py`: `craft`/`make` steps, directives and jobs are refused past `BODY.crafts-left` (Crew 2, Mate 0), and the console accepts only read-only `/sc` queries.
+- **Plan the whole chain to an assembler.** Run `crew chain ITEM COUNT` (or `mate chain ...`) before requesting, building or assigning anything not already held. Every task names the item, the count, and the assembler (existing or to be set) for each step down to raw resources.
+- **Build only what is needed**, for an EPM order, an alert or an assigned task. No side projects. Every placed item has a named source.
+- **Priority:** EPM order, then POWER, then DEFENSE (ammo before turrets, turrets before walls), then ROOT SHORTAGE, then science.
+
 ## Rules
 1. **Lazy Bastard:** hand-craft at most **111 items per body**, intermediates included (a gear made by hand counts). Track every hand craft in `journal.md` under a running `CREW LEDGER: N/111`; Mate keeps its own. Before any hand craft, check that the budget allows it. Hand-craft only a minimal bootstrap (for example a few assemblers and their parts), then make everything in assemblers. Salvaging the crashed ship and mining are not crafting.
 2. **Fair play:** no item injection, no teleport, no `create_entity` of real machines, no research or world edits by script. Read-only `/sc` queries (rcon.print of state) are fine. Act only through Crew's verbs and directives.
