@@ -77,6 +77,22 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(len(history),pilot_carl.HISTORY)
         self.assertEqual(history[-1],{"action":"transfer","source":4857,"item":"advanced-circuit","count":11,"outcome":"error: empty"})
 
+    def test_defense_alerts_rank_attack_ammo_perimeter_and_research(self):
+        machines=[{"id":7,"name":"gun-turret","x":5,"y":6,"input":{"firearm-magazine":3}},
+                  {"id":8,"name":"gun-turret","x":9,"y":6,"input":{"firearm-magazine":50}},
+                  {"id":9,"name":"iron-chest","x":0,"y":0,"output":{"piercing-rounds-magazine":40}}]
+        obs={"machines":machines,"inventory":{},"available_tech":["laser-turret"],
+             "defense":{"enemies":4,"nearest":[30,40,"big-biter"],"nests":200,"turrets":9,"walls":0,"evolution":0.72,
+                        "missing_tech":["laser-turret"]}}
+        found=pilot_carl.defense_alerts(obs)
+        self.assertEqual([a.split(":")[0] for a in found],
+                         ["DEFENSE - UNDER ATTACK","DEFENSE - LOW AMMO","DEFENSE - THIN PERIMETER","DEFENSE - RESEARCH"])
+        self.assertIn("u7 (5,6) 3", found[1]); self.assertNotIn("u8", found[1]); self.assertIn("u9 iron-chest", found[1])
+        quiet={**obs,"machines":machines[1:],"defense":{"enemies":0,"nests":8,"turrets":12,"missing_tech":[]}}
+        self.assertEqual(pilot_carl.defense_alerts(quiet),[])
+        command,args=pilot_carl.validate({"action":"transfer","source":9,"target":7,"item":"piercing-rounds-magazine","count":20},obs)
+        self.assertEqual(args["steps"][-1]["into"],"gun-turret")
+
     def test_insert_uses_exact_observed_lab(self):
         command, args = pilot_carl.validate({"action":"insert","target":20,"count":2,"item":"logistic-science-pack"}, OBS)
         self.assertEqual(command,"run_plan")

@@ -53,10 +53,11 @@ def call(name, argument=None):
 # Fixed read-only probe. Compact records keep model input independent of save age.
 MACHINES = """local a={} local f=game.forces.player local function items(i)
  local t={} if i then for _,s in pairs(i.get_contents()) do t[s.name]=s.count end end return t end
- for _,e in pairs(game.surfaces[1].find_entities_filtered{force=f,type={"lab","assembling-machine","container","furnace"}}) do
+ for _,e in pairs(game.surfaces[1].find_entities_filtered{force=f,type={"lab","assembling-machine","container","furnace","ammo-turret"}}) do
  local m={id=e.unit_number,name=e.name,x=e.position.x,y=e.position.y}
  if e.type~="container" and (e.status==defines.entity_status.no_power or e.status==defines.entity_status.low_power) then m.unpowered=true end
  if e.type=="lab" then m.input=items(e.get_inventory(defines.inventory.lab_input))
+ elseif e.type=="ammo-turret" then m.input=items(e.get_inventory(defines.inventory.turret_ammo))
  elseif e.type=="container" then m.output=items(e.get_inventory(defines.inventory.chest))
  else m.output=items(e.get_output_inventory()) if e.type=="assembling-machine" then
  local r=e.get_recipe() if r then m.recipe=r.name m.input=items(e.get_inventory(defines.inventory.crafter_input))
@@ -68,6 +69,53 @@ MACHINES = """local a={} local f=game.forces.player local function items(i)
 # Fixed read-only power probe: generator counts by name.
 POWER = """local s=game.surfaces[1] local t={} for _,n in pairs{"steam-engine","steam-turbine","solar-panel","boiler","offshore-pump","accumulator"} do
  t[n]=s.count_entities_filtered{force="player",name=n} end rcon.print(helpers.table_to_json(t))"""
+
+
+# Fixed read-only threat probe around the factory's bounding box.
+DEFENSE = """local s=game.surfaces[1] local f=game.forces.player local x1,y1,x2,y2=1e9,1e9,-1e9,-1e9
+ for _,e in pairs(s.find_entities_filtered{force=f,type={"assembling-machine","lab"}}) do
+ local p=e.position if p.x<x1 then x1=p.x end if p.y<y1 then y1=p.y end if p.x>x2 then x2=p.x end if p.y>y2 then y2=p.y end end
+ local t={turrets=s.count_entities_filtered{force=f,type={"ammo-turret","electric-turret","fluid-turret"}},walls=s.count_entities_filtered{force=f,name="stone-wall"}}
+ if x1<x2 then local box={{x1-30,y1-30},{x2+30,y2+30}} t.box={math.floor(x1),math.floor(y1),math.ceil(x2),math.ceil(y2)}
+ t.enemies=s.count_entities_filtered{force="enemy",type="unit",area=box}
+ t.nests=s.count_entities_filtered{force="enemy",type={"unit-spawner","turret"},area={{x1-120,y1-120},{x2+120,y2+120}}}
+ local c={(x1+x2)/2,(y1+y2)/2} local n=s.find_nearest_enemy{position=c,max_distance=400,force=f}
+ if n then t.nearest={math.floor(n.position.x),math.floor(n.position.y),n.name} end end
+ t.evolution=math.floor(game.forces.enemy.get_evolution_factor(s)*1000)/1000
+ local r={} for _,n in pairs{"stone-wall","gun-turret","laser-turret","physical-projectile-damage-1","weapon-shooting-speed-1"} do
+ local x=f.technologies[n] if x and not x.researched then r[#r+1]=n end end t.missing_tech=r rcon.print(helpers.table_to_json(t))"""
+
+AMMO_LOW = 20
+DEFENSE_TECH = ("stone-wall", "gun-turret", "laser-turret", "physical-projectile-damage-1", "weapon-shooting-speed-1")
+
+
+def defense_alerts(observation):
+    """Priority 2 after power: an attack, empty guns, or a thin perimeter."""
+    threat = observation.get("defense") or {}
+    out = []
+    if not threat:
+        return out
+    if threat.get("enemies"):
+        where = threat.get("nearest")
+        out.append(f"DEFENSE - UNDER ATTACK: {threat['enemies']} biters inside the base perimeter"
+                   + (f", nearest {where[2]} at ({where[0]},{where[1]})" if where else "")
+                   + ". Reload the turrets nearest them and assign Mate to fight or build turrets there.")
+    turrets = [m for m in observation["machines"] if m["name"].endswith("-turret") and "input" in m]
+    low = sorted(((sum(m["input"].values()), m) for m in turrets if sum(m["input"].values()) < AMMO_LOW), key=lambda e: e[0])
+    if low:
+        sources = [s for i in ("piercing-rounds-magazine", "firearm-magazine") for s in stock_sources(observation, i)]
+        out.append(f"DEFENSE - LOW AMMO: {len(low)} turrets under {AMMO_LOW} rounds: "
+                   + ", ".join(f"u{m['id']} ({m['x']},{m['y']}) {n}" for n, m in low[:5])
+                   + (f". Magazines at: {'; '.join(sources[:3])}" if sources else ". No magazines anywhere: set an assembler to firearm-magazine or piercing-rounds-magazine."))
+    nests, guns = threat.get("nests", 0), threat.get("turrets", 0)
+    if nests and guns < max(12, nests // 4):
+        out.append(f"DEFENSE - THIN PERIMETER: {nests} nests/worms within 120 tiles of the base, only {guns} turrets"
+                   f" and {threat.get('walls', 0)} walls at evolution {threat.get('evolution')}. Assign Mate to build"
+                   " walled turret clusters on the side facing the nearest nest, before more science.")
+    missing = [t for t in DEFENSE_TECH if t in (threat.get("missing_tech") or [])]
+    if missing and missing[0] in observation.get("available_tech", []):
+        out.append(f"DEFENSE - RESEARCH: queue {missing[0]} ahead of other techs.")
+    return out
 
 
 def alerts(observation):
@@ -201,7 +249,8 @@ def observe():
         "mailbox": mailbox.read_text()[-1200:] if mailbox.exists() else "",
         "power": query(POWER),
     }
-    observation["alerts"] = alerts(observation) + root_shortages(observation)
+    observation["defense"] = query(DEFENSE)
+    observation["alerts"] = alerts(observation) + defense_alerts(observation) + root_shortages(observation)
     return observation
 
 
@@ -306,8 +355,11 @@ def ask_carl(observation):
     prompt = """You control Crew in Factorio and lead the crew: you and Mate, a second body
 run by another agent. Win Space Age. This is a local game decision.
 Respond only with ONE JSON object. Do not call tools or run commands.
-FIRST read "alerts". An alert (no power, destroyed power plant, raid) outranks routine
-feeding: act on it yourself, and assign Mate the parts you cannot do now. Be active:
+FIRST read "alerts". They are in priority order: POWER, then DEFENSE, then ROOT SHORTAGE,
+then routine science. Handle the first one you can act on yourself (reload turrets with
+insert or transfer, queue defense research) and assign Mate the parts you cannot do now
+(building walls and turrets, fighting). Never feed science while a DEFENSE alert stands
+unless Mate is already assigned to it and you have nothing to reload. Be active:
 never repeat a move that did not change anything; pick a different, bolder action.
 "recent" lists your own last moves and outcomes, oldest first. If the same item or
 machine appears there three times, the chain is starved upstream: act on the
