@@ -579,6 +579,110 @@ HANDLERS.loot_corpse = function(plan, body, step)
   advance(plan)
 end
 
+-- Repair packs are spent from the body's pockets as health is restored. Keep
+-- the chosen target across ticks so walking does not change the search centre.
+HANDLERS.repair = function(plan, body, step)
+  local state = plan.repair_state
+  if not state then
+    if (step.x == nil) ~= (step.y == nil) then
+      return fail(plan, "repair needs both x and y")
+    end
+    local pinned = step.x ~= nil
+    local centre = pinned and {x = tonumber(step.x), y = tonumber(step.y)} or
+      {x = body.position.x, y = body.position.y}
+    if not centre.x or not centre.y then return fail(plan, "invalid repair position") end
+    state = {centre = centre, pinned = pinned, radius = pinned and 1.5 or
+      math.min(256, math.max(0, tonumber(step.radius) or 32)),
+      limit = math.max(1, math.floor(tonumber(step.limit) or 20)), done = 0}
+    plan.repair_state = state
+  end
+
+  local function damaged(entity)
+    return entity.valid and entity.name ~= "entity-ghost" and
+      entity.max_health and entity.max_health > 0 and entity.health and
+      entity.health < entity.max_health and (not step.name or entity.name == step.name)
+  end
+  local function candidates()
+    local found = {}
+    for _, entity in ipairs(body.surface.find_entities_filtered{
+      position = state.centre, radius = state.radius, force = body.force,
+    }) do
+      if damaged(entity) then found[#found + 1] = entity end
+    end
+    table.sort(found, function(a, b)
+      local af, bf = a.health / a.max_health, b.health / b.max_health
+      if af ~= bf then return af < bf end
+      local ap, bp = a.position, b.position
+      local ad = (ap.x - state.centre.x)^2 + (ap.y - state.centre.y)^2
+      local bd = (bp.x - state.centre.x)^2 + (bp.y - state.centre.y)^2
+      if ad ~= bd then return ad < bd end
+      return (a.unit_number or 0) < (b.unit_number or 0)
+    end)
+    return found
+  end
+  local function log_target(target)
+    record(plan, "repaired", string.format("%s at %.1f,%.1f to %.0f%%",
+      target.name, target.position.x, target.position.y,
+      100 * target.health / target.max_health))
+  end
+
+  if state.target and not damaged(state.target) then
+    if state.target.valid and state.healed and state.healed > 0 then
+      log_target(state.target)
+      state.done = state.done + 1
+      plan.step_started = game.tick
+    end
+    state.target, state.healed, state.last_tick = nil, nil, nil
+  end
+  if state.done >= state.limit then plan.repair_state = nil; return advance(plan) end
+  if not state.target then
+    state.target = candidates()[1]
+    if not state.target then
+      if state.pinned and state.done == 0 then
+        return fail(plan, string.format("no damaged entity at %.1f,%.1f", state.centre.x, state.centre.y))
+      end
+      plan.repair_state = nil
+      return advance(plan)
+    end
+    state.healed = 0
+    announce(string.format("repairing %s at %.1f,%.1f.", state.target.name,
+      state.target.position.x, state.target.position.y), "progress")
+  end
+
+  local pockets = body.get_main_inventory()
+  local pack
+  if pockets then
+    for i = 1, #pockets do
+      local stack = pockets[i]
+      if stack.valid_for_read and stack.name == "repair-pack" then pack = stack; break end
+    end
+  end
+  if not pack then
+    if state.healed > 0 and state.target.valid then log_target(state.target) end
+    local remaining = #candidates()
+    local reason = "no repair packs: set an assembler to repair-pack"
+    if state.healed > 0 or state.done > 0 then
+      reason = string.format("%s (%d damaged entities remain)", reason, remaining)
+    end
+    return fail(plan, reason)
+  end
+  if not approach(body, state.target.position) then
+    state.last_tick = nil
+    return
+  end
+  if not state.last_tick then state.last_tick = game.tick; return end
+  local ticks = game.tick - state.last_tick
+  state.last_tick = game.tick
+  local speed = pack.prototype.speed or 0
+  local amount = math.min(state.target.max_health - state.target.health,
+    speed * ticks, pack.durability)
+  if amount <= 0 then return fail(plan, "repair pack has no usable durability") end
+  pack.drain_durability(amount)
+  state.target.health = math.min(state.target.max_health, state.target.health + amount)
+  state.healed = state.healed + amount
+  plan.step_started = game.tick
+end
+
 HANDLERS.insert = function(plan, body, step)
   -- Remember whether the caller gave coordinates before this handler writes its
   -- own choice into step.x/step.y (a looping directive revisits the same step).

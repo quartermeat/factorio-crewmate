@@ -23,7 +23,7 @@ Both of Mate's hand-craft allowances are spent. The `mate` wrapper now enforces 
 - **Every placed item has a source.** Before a `place` step, name where each item comes from: your pockets, a chest, or an assembler output. If nothing holds it, set an assembler to the recipe and wait for output. Never plan around hand-crafting.
 - **Size it to the order.** Place what the task needs and no more. Leftover machines and belts stay in a labelled chest for the next task.
 - **Order of work:** EPM order, then REPAIR, then POWER, then DEFENSE (ammo before turrets, turrets before walls), then the Crew task, then science supply.
-- **Repair (top priority, owner ruling 2026-12-08):** rebuild destroyed entities first (`build_ghosts` over their ghosts, items from stock or an assembler), then heal the most damaged. There is no repair-pack verb yet: a damaged belt, pole or inserter can be picked up and placed again at full health; report damaged machines you cannot fix that way. Keep an assembler on `repair-pack` once one is free.
+- **Repair (top priority, owner ruling 2026-12-08):** rebuild destroyed entities first (`build_ghosts` over their ghosts, items from stock or an assembler), then heal the most damaged with `repair` and repair packs from pockets. Keep an assembler on `repair-pack` once one is free.
 - **Downtime:** whenever you have no open task, fill every lab with each pack the current research needs, red science first, from assembler outputs and chests. Never leave a lab missing a pack that exists somewhere.
 - In each mailbox report, list items consumed and where they came from.
 
