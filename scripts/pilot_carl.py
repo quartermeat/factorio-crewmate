@@ -82,6 +82,13 @@ DEFENSE = """local s=game.surfaces[1] local f=game.forces.player local x1,y1,x2,
  local c={(x1+x2)/2,(y1+y2)/2} local n=s.find_nearest_enemy{position=c,max_distance=400,force=f}
  if n then t.nearest={math.floor(n.position.x),math.floor(n.position.y),n.name} end end
  t.evolution=math.floor(game.forces.enemy.get_evolution_factor(s)*1000)/1000
+ if x1<x2 then local c={(x1+x2)/2,(y1+y2)/2} t.center={math.floor(c[1]),math.floor(c[2])} local near={}
+ for _,e in pairs(s.find_entities_filtered{force="enemy",type="unit-spawner",position=c,radius=200}) do
+ local d=math.sqrt((e.position.x-c[1])^2+(e.position.y-c[2])^2) near[#near+1]={x=math.floor(e.position.x),y=math.floor(e.position.y),d=math.floor(d)} end
+ table.sort(near,function(a,b) return a.d<b.d end) local top={} for i=1,math.min(3,#near) do local n=near[i]
+ n.spawners=s.count_entities_filtered{force="enemy",type="unit-spawner",position={n.x,n.y},radius=24}
+ n.worms=s.count_entities_filtered{force="enemy",type="turret",position={n.x,n.y},radius=24} top[i]=n end
+ t.nest_targets=top t.nests_200=#near end
  local r={} for _,n in pairs{"stone-wall","gun-turret","laser-turret","physical-projectile-damage-1","weapon-shooting-speed-1"} do
  local x=f.technologies[n] if x and not x.researched then r[#r+1]=n end end t.missing_tech=r rcon.print(helpers.table_to_json(t))"""
 
@@ -145,6 +152,27 @@ def mining_alerts(observation):
     drills = sum(1 for e in stuck if "drill" in e["name"] or e["name"] == "pumpjack")
     return [f"MINING STALL: {drills} of {mining.get('drills', 0)} drills stuck. " + "; ".join(parts)
             + ". Act on the furnaces yourself; assign Mate an output inserter and fuel feed so it stays fixed."]
+
+
+NEST_RANGE = 200
+
+
+def nest_alerts(observation):
+    """Military priority 2: clear the nearest nest cluster by turret creep."""
+    threat = observation.get("defense") or {}
+    targets = threat.get("nest_targets") or []
+    if not targets or threat.get("enemies"):
+        return []  # nothing in range, or the base is under attack right now
+    t = targets[0]
+    turrets = observation["inventory"].get("gun-turret", 0)
+    ammo = max(observation["inventory"].get("piercing-rounds-magazine", 0), observation["inventory"].get("firearm-magazine", 0))
+    need_turrets = 4 + 2 * (t.get("worms", 0) > 2)
+    need_ammo = need_turrets * 10
+    kit = (f"Kit for Mate: {need_turrets} gun-turrets and {need_ammo} magazines (piercing preferred)"
+           + ("" if turrets >= need_turrets and ammo >= need_ammo else "; make them in assemblers first (`mate chain gun-turret N`)"))
+    return [f"NESTS: {threat.get('nests_200', len(targets))} spawners within {NEST_RANGE} tiles. Nearest cluster at ({t['x']},{t['y']}), "
+            f"{t['d']} tiles away: {t.get('spawners', 1)} spawners, {t.get('worms', 0)} worms. {kit}. Assign Mate: "
+            f'run_plan creep {{"do":"creep","x":{t["x"]},"y":{t["y"]},"turrets":{need_turrets}}}.']
 
 
 def defense_alerts(observation):
@@ -310,8 +338,9 @@ def observe():
     observation["defense"] = query(DEFENSE)
     observation["repair"] = query(REPAIR)
     observation["mining"] = query(MINING)
-    observation["alerts"] = (repair_alerts(observation) + alerts(observation) + defense_alerts(observation)
-                             + mining_alerts(observation) + root_shortages(observation))
+    # Military first (owner ruling 2026-12-09): agents play slowly, so biters are the clock.
+    observation["alerts"] = (defense_alerts(observation) + nest_alerts(observation) + repair_alerts(observation)
+                             + alerts(observation) + mining_alerts(observation) + root_shortages(observation))
     return observation
 
 
@@ -416,8 +445,9 @@ def ask_carl(observation):
     prompt = """You control Crew in Factorio and lead the crew: you and Mate, a second body
 run by another agent. Win Space Age. This is a local game decision.
 Respond only with ONE JSON object. Do not call tools or run commands.
-FIRST read "alerts". They are in priority order: REPAIR, then POWER, then DEFENSE, then
-MINING STALL, then ROOT SHORTAGE, then routine science. Handle the first one you can act on yourself (reload turrets with
+FIRST read "alerts". They are in priority order: DEFENSE, then NESTS (clear the nearest
+nest by turret creep), then REPAIR, then POWER, then MINING STALL, then ROOT SHORTAGE,
+then routine science. Military comes first: biters grow while we think. Handle the first one you can act on yourself (reload turrets with
 insert or transfer, queue defense research) and assign Mate the parts you cannot do now
 (rebuilding, repairing, walls and turrets, fighting). Never feed science while a REPAIR or DEFENSE alert stands
 unless Mate is already assigned to it and you have nothing to reload. Be active:

@@ -91,8 +91,10 @@ world)
         for _ in $(seq 1 60); do kill -0 "$(cat "$pidfile")" 2>/dev/null || break; sleep 1; done
     fi
     (cd "$repo/bridge" && go build -o "$binary" .)
+    # Agents play slowly; a quarter of vanilla time-based evolution (owner ruling 2026-12-09).
     CREWMATE_RCON_PASSWORD=$(cat "$state/rcon-password") \
         "$binary" serve -chat=false -data "$state/data" -mods "$state/mods" \
+        -map-settings "${PILOT_MAP_SETTINGS:-$repo/ops/pilot/map-settings.json}" \
         -rcon "$rcon" -port "$port" -directives "$repo/directives" \
         -personalities "$repo/personalities" > "$state/bridge.log" 2>&1 &
     echo $! > "$pidfile"

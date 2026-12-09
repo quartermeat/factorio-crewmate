@@ -28,6 +28,8 @@ var (
 	executable    = flag.String("factorio", filepath.Join(home(), ".steam/steam/steamapps/common/Factorio/bin/x64/factorio"), "factorio executable")
 	data          = flag.String("data", filepath.Join(home(), ".local/share/factorio-crewmate"), "write-data directory for the hosted server")
 	mods          = flag.String("mods", filepath.Join(home(), ".factorio/mods"), "mod directory the server loads")
+	mapSettings   = flag.String("map-settings", "", "map-settings JSON for a newly generated world (e.g. slower enemy evolution)")
+	mapGen        = flag.String("map-gen-settings", "", "map-gen-settings JSON for a newly generated world")
 	watch         = flag.String("watch", "", "directory to watch; when a file changes, save and restart the server so mod edits take effect")
 	fresh         = flag.Bool("fresh", false, "generate a new world before hosting, keeping the old save alongside it")
 	gamePort      = flag.Int("port", 34197, "UDP port the game itself listens on; change it to host a second world")
@@ -598,7 +600,14 @@ func newWorld(config, save string) error {
 		}
 		fmt.Fprintf(os.Stderr, "crewmate: kept the old world as %s\n", filepath.Base(kept))
 	}
-	make := exec.Command(*executable, "--create", save, "--config", config, "--mod-directory", *mods)
+	args := []string{"--create", save, "--config", config, "--mod-directory", *mods}
+	if *mapSettings != "" {
+		args = append(args, "--map-settings", *mapSettings)
+	}
+	if *mapGen != "" {
+		args = append(args, "--map-gen-settings", *mapGen)
+	}
+	make := exec.Command(*executable, args...)
 	if output, err := make.CombinedOutput(); err != nil {
 		return fmt.Errorf("could not generate a world: %w\n%s", err, output)
 	}
