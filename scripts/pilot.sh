@@ -40,7 +40,7 @@ restart_viewer() {
         /usr/bin/python3 "$viewer" client --mods "$state/mods" --width 858 --height 696 >/dev/null 2>&1 \
         && echo "viewer client relaunched" || echo "viewer relaunch failed; run: python3 $viewer client --mods $state/mods" >&2
     # The "Next" camera button pinned to the viewer (owner request 2026-12-09).
-    pkill -TERM -f "scripts/camera_button.py" 2>/dev/null || true
+    pkill -TERM -f "^/usr/bin/python3 .*/camera_button[.]py" 2>/dev/null || true
     systemd-run --user --unit "factorio-camera-button-$(date +%s)" \
         /usr/bin/python3 "$repo/scripts/camera_button.py" >/dev/null 2>&1 \
         && echo "camera button started" || echo "camera button failed; run: python3 $repo/scripts/camera_button.py" >&2

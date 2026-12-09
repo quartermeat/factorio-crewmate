@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A small always-on-top "Next" button pinned to the Factorio viewer's top-right corner.
+"""A small always-on-top "Next" button pinned over the Factorio viewer's map-toggle buttons.
 
 Each click moves the viewer's camera to the next body (Crew -> Mate -> Crew) through the
 mod's camera_next remote call. The label shows who is being followed. The viewer itself
@@ -20,6 +20,12 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
+# Factorio's top-right HUD in the 858x696 viewer: research progress at y 5-37, the
+# map-toggle button rows at y 42-103, the minimap below. The button covers only the
+# toggle rows (owner ruling 2026-12-09: never the research progress or the map).
+WIDTH, HEIGHT = 176, 34
+FROM_RIGHT, FROM_TOP = 182, 55
+
 STATE = Path(os.environ.get("CREWMATE_CAMPAIGN_HOME", Path.home() / ".local/share/crewmate-campaign"))
 RCON = os.environ.get("CREWMATE_CAMPAIGN_RCON", "127.0.0.1:27016")
 
@@ -36,7 +42,7 @@ def call(name, argument):
 def viewer_corner():
     """Top-right corner of the VNC viewer window, or None when it is not on screen."""
     try:
-        ids = subprocess.run(["xdotool", "search", "--class", "vncviewer"], capture_output=True, text=True).stdout.split()
+        ids = subprocess.run(["xdotool", "search", "--name", "TigerVNC"], capture_output=True, text=True).stdout.split()
         for window in ids:
             geo = subprocess.run(["xdotool", "getwindowgeometry", window], capture_output=True, text=True).stdout
             pos = re.search(r"Position: (-?\d+),(-?\d+)", geo)
@@ -50,12 +56,13 @@ def viewer_corner():
 
 class Button(Gtk.Window):
     def __init__(self, player):
-        super().__init__(title="Factorio camera")
+        # A popup is placed exactly where we put it: the window manager does not tile,
+        # resize or decorate it.
+        super().__init__(type=Gtk.WindowType.POPUP, title="Factorio camera")
         self.player = player
-        self.set_decorated(False)
-        self.set_keep_above(True)
-        self.set_skip_taskbar_hint(True)
-        self.set_accept_focus(False)
+        self.set_default_size(WIDTH, HEIGHT)
+        self.set_size_request(WIDTH, HEIGHT)
+        self.set_resizable(False)
         self.button = Gtk.Button(label="Next ▶")
         self.button.set_tooltip_text("Move the camera to the next crewmate")
         self.button.connect("clicked", self.next)
@@ -84,8 +91,13 @@ class Button(Gtk.Window):
     def place(self):
         corner = viewer_corner()
         if corner:
-            width, _ = self.get_size()
-            self.move(corner[0] - width - 6, corner[1] + 6)
+            self.move(corner[0] - FROM_RIGHT, corner[1] + FROM_TOP)
+            if not self.get_visible():
+                self.show_all()
+            if self.get_window():
+                self.get_window().raise_()
+        elif self.get_visible():
+            self.hide()  # no viewer on screen: no floating button
         return True  # keep following the viewer if it moves
 
 
