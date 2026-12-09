@@ -93,6 +93,15 @@ class DecisionTests(unittest.TestCase):
         command,args=pilot_carl.validate({"action":"transfer","source":9,"target":7,"item":"piercing-rounds-magazine","count":20},obs)
         self.assertEqual(args["steps"][-1]["into"],"gun-turret")
 
+    def test_repair_alerts_rebuild_then_heal(self):
+        obs={"machines":[{"id":3,"name":"iron-chest","x":0,"y":0,"output":{"repair-pack":12}}],"inventory":{},
+             "repair":{"damaged":69,"worst":[{"name":"chemical-plant","x":-7,"y":-29,"pct":64}],
+                       "ghosts":{"transport-belt":{"count":11,"x":7,"y":-48},"small-electric-pole":{"count":1,"x":1,"y":1}}}}
+        found=pilot_carl.repair_alerts(obs)
+        self.assertTrue(found[0].startswith("REPAIR - DESTROYED: 11 transport-belt near (7,-48)"))
+        self.assertIn("chemical-plant (-7,-29) 64%", found[1]); self.assertIn("u3 iron-chest output 12", found[1])
+        self.assertEqual(pilot_carl.repair_alerts({**obs,"repair":{"damaged":2,"worst":[{"name":"x","x":0,"y":0,"pct":90}],"ghosts":{}}}),[])
+
     def test_insert_uses_exact_observed_lab(self):
         command, args = pilot_carl.validate({"action":"insert","target":20,"count":2,"item":"logistic-science-pack"}, OBS)
         self.assertEqual(command,"run_plan")

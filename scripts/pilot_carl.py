@@ -85,8 +85,36 @@ DEFENSE = """local s=game.surfaces[1] local f=game.forces.player local x1,y1,x2,
  local r={} for _,n in pairs{"stone-wall","gun-turret","laser-turret","physical-projectile-damage-1","weapon-shooting-speed-1"} do
  local x=f.technologies[n] if x and not x.researched then r[#r+1]=n end end t.missing_tech=r rcon.print(helpers.table_to_json(t))"""
 
+# Fixed read-only damage probe: destroyed entities (ghosts) and hurt ones, worst first.
+REPAIR = """local s=game.surfaces[1] local f=game.forces.player local hurt={} local n=0
+ for _,e in pairs(s.find_entities_filtered{force=f}) do if e.type~="entity-ghost" and e.health and e.max_health and e.max_health>0 and e.health<e.max_health then
+ n=n+1 hurt[#hurt+1]={name=e.name,x=math.floor(e.position.x),y=math.floor(e.position.y),pct=math.floor(100*e.health/e.max_health)} end end
+ table.sort(hurt,function(a,b) return a.pct<b.pct end) local worst={} for i=1,math.min(5,#hurt) do worst[i]=hurt[i] end
+ local g={} for _,e in pairs(s.find_entities_filtered{force=f,type="entity-ghost"}) do local k=e.ghost_name
+ if not g[k] then g[k]={count=0,x=math.floor(e.position.x),y=math.floor(e.position.y)} end g[k].count=g[k].count+1 end
+ rcon.print(helpers.table_to_json({damaged=n,worst=worst,ghosts=g}))"""
+
 AMMO_LOW = 20
 DEFENSE_TECH = ("stone-wall", "gun-turret", "laser-turret", "physical-projectile-damage-1", "weapon-shooting-speed-1")
+
+
+def repair_alerts(observation):
+    """Priority 1: rebuild what was destroyed, then heal what is hurt."""
+    damage = observation.get("repair") or {}
+    out = []
+    ghosts = damage.get("ghosts") or {}
+    if ghosts:
+        parts = [f"{g['count']} {name} near ({g['x']},{g['y']})" for name, g in sorted(ghosts.items(), key=lambda kv: -kv[1]["count"])]
+        out.append("REPAIR - DESTROYED: " + "; ".join(parts[:5]) + ". Assign Mate to rebuild them with build_ghosts, items from stock "
+                   "or an assembler (never hand-crafted).")
+    worst = damage.get("worst") or []
+    if damage.get("damaged") and worst and worst[0]["pct"] < 75:
+        packs = stock_sources(observation, "repair-pack")
+        out.append(f"REPAIR - DAMAGED: {damage['damaged']} entities hurt, worst "
+                   + ", ".join(f"{w['name']} ({w['x']},{w['y']}) {w['pct']}%" for w in worst[:4])
+                   + (f". Repair packs at: {'; '.join(packs[:3])}" if packs else ". No repair packs: set an assembler to repair-pack.")
+                   + " Assign Mate to repair the worst first.")
+    return out
 
 
 def defense_alerts(observation):
@@ -250,7 +278,8 @@ def observe():
         "power": query(POWER),
     }
     observation["defense"] = query(DEFENSE)
-    observation["alerts"] = alerts(observation) + defense_alerts(observation) + root_shortages(observation)
+    observation["repair"] = query(REPAIR)
+    observation["alerts"] = repair_alerts(observation) + alerts(observation) + defense_alerts(observation) + root_shortages(observation)
     return observation
 
 
@@ -355,10 +384,10 @@ def ask_carl(observation):
     prompt = """You control Crew in Factorio and lead the crew: you and Mate, a second body
 run by another agent. Win Space Age. This is a local game decision.
 Respond only with ONE JSON object. Do not call tools or run commands.
-FIRST read "alerts". They are in priority order: POWER, then DEFENSE, then ROOT SHORTAGE,
-then routine science. Handle the first one you can act on yourself (reload turrets with
+FIRST read "alerts". They are in priority order: REPAIR, then POWER, then DEFENSE, then
+ROOT SHORTAGE, then routine science. Handle the first one you can act on yourself (reload turrets with
 insert or transfer, queue defense research) and assign Mate the parts you cannot do now
-(building walls and turrets, fighting). Never feed science while a DEFENSE alert stands
+(rebuilding, repairing, walls and turrets, fighting). Never feed science while a REPAIR or DEFENSE alert stands
 unless Mate is already assigned to it and you have nothing to reload. Be active:
 never repeat a move that did not change anything; pick a different, bolder action.
 "recent" lists your own last moves and outcomes, oldest first. If the same item or
