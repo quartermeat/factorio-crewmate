@@ -683,6 +683,210 @@ HANDLERS.repair = function(plan, body, step)
   plan.step_started = game.tick
 end
 
+-- A turret creep uses only turrets and magazines Crew carries. Keep the
+-- placement and recovery state in the plan so each 15-tick pass does one action.
+local function creep_targets(body, state)
+  local targets = body.surface.find_entities_filtered{
+    position = state.centre, radius = state.radius, force = "enemy",
+    type = {"unit-spawner", "turret"},
+  }
+  local spawners, worms = 0, 0
+  for _, target in ipairs(targets) do
+    if target.type == "unit-spawner" then spawners = spawners + 1
+    else worms = worms + 1 end
+  end
+  return targets, spawners, worms
+end
+
+local function creep_recover(plan, body, state)
+  for _, turret in ipairs(state.placed) do
+    if turret.valid then
+      -- A placed building is mined by hand like a player would: in reach, after
+      -- its mining time; mine_entity returns the turret and its ammo to pockets.
+      if not body.can_reach_entity(turret) then
+        state.mine_tick = nil
+        Body.walk_to(turret.position, 1.5)
+        return false
+      end
+      Body.halt()
+      if not state.mine_tick then state.mine_tick = game.tick; return false end
+      if game.tick - state.mine_tick < Hands.mining_ticks(turret) then return false end
+      state.mine_tick = nil
+      if not body.mine_entity(turret) then return nil, "my pockets cannot take the gun-turret" end
+      state.recovered = state.recovered + 1
+      plan.step_started = game.tick
+      return false
+    end
+  end
+  Body.halt()
+  return true
+end
+
+HANDLERS.creep = function(plan, body, step)
+  local state = plan.creep_state
+  if not state then
+    local x, y = tonumber(step.x), tonumber(step.y)
+    if not x or not y then return fail(plan, "creep needs x and y") end
+    local radius = math.min(64, math.max(1, tonumber(step.radius) or 24))
+    local wanted = math.min(12, math.max(1, math.floor(tonumber(step.turrets) or 4)))
+    local per = math.max(1, math.floor(tonumber(step.per_turret) or 10))
+    local timeout = math.min(900, math.max(1, tonumber(step.timeout) or 180)) * 60
+    local ammo = step.ammo
+    if not ammo then
+      ammo = Hands.carrying(body, "piercing-rounds-magazine") > 0 and
+        "piercing-rounds-magazine" or "firearm-magazine"
+    end
+    if ammo ~= "piercing-rounds-magazine" and ammo ~= "firearm-magazine" then
+      return fail(plan, "creep needs firearm-magazine or piercing-rounds-magazine")
+    end
+    local turrets = Hands.carrying(body, "gun-turret")
+    local magazines = Hands.carrying(body, ammo)
+    if turrets < wanted then
+      return fail(plan, string.format("need %d gun-turrets; only %d in my pockets", wanted, turrets))
+    end
+    if magazines < wanted * per then
+      return fail(plan, string.format("need %d %s; only %d in my pockets",
+        wanted * per, ammo, magazines))
+    end
+    state = {centre = {x = x, y = y}, radius = radius, wanted = wanted,
+      per = per, timeout = timeout, ammo = ammo, placed = {}, recovered = 0,
+      phase = "place", next_check = game.tick}
+    plan.creep_state = state
+    local targets, spawners, worms = creep_targets(body, state)
+    state.initial_spawners, state.initial_worms, state.last_spawners = spawners, worms, spawners
+    if #targets == 0 then state.phase = "recover"; state.outcome = "cleared"; return end
+    table.sort(targets, function(a, b)
+      if (a.type == "unit-spawner") ~= (b.type == "unit-spawner") then
+        return a.type == "unit-spawner"
+      end
+      local ap, bp = a.position, b.position
+      local ad = (ap.x - body.position.x)^2 + (ap.y - body.position.y)^2
+      local bd = (bp.x - body.position.x)^2 + (bp.y - body.position.y)^2
+      if ad ~= bd then return ad < bd end
+      return (a.unit_number or 0) < (b.unit_number or 0)
+    end)
+    local nest = targets[1].position
+    local dx, dy = body.position.x - nest.x, body.position.y - nest.y
+    local length = math.sqrt(dx * dx + dy * dy)
+    if length < 0.1 then return fail(plan, "too close to choose a turret approach") end
+    local ux, uy = dx / length, dy / length
+    state.nest = {x = nest.x, y = nest.y}
+    state.ux, state.uy = ux, uy
+    state.retreat = {x = nest.x + ux * 28, y = nest.y + uy * 28}
+    announce(string.format("creeping toward %d spawners and %d worms at %.1f,%.1f.",
+      spawners, worms, x, y), "goal", "creep")
+  end
+
+  if state.phase == "place" then
+    if #state.placed >= state.wanted then
+      state.phase = "retreat"
+      record(plan, "placed", string.format("%d loaded gun-turrets", #state.placed))
+      announce(string.format("placed %d loaded gun-turrets; falling back.", #state.placed), "progress")
+      plan.step_started = game.tick
+      return
+    end
+    if not state.spot then
+      local index = #state.placed
+      local column = index % 6
+      local row = math.floor(index / 6)
+      local angle = (column - 2.5) * 0.18 + row * 0.08
+      local range = row == 0 and 15.5 or 17.5
+      local outward = state.ux * math.cos(angle) - state.uy * math.sin(angle)
+      local sideways = state.uy * math.cos(angle) + state.ux * math.sin(angle)
+      local guess = {x = state.nest.x + outward * range,
+        y = state.nest.y + sideways * range}
+      local spot = body.surface.find_non_colliding_position("gun-turret", guess, 1, 0.5)
+      if not spot or (spot.x - state.nest.x)^2 + (spot.y - state.nest.y)^2 > 18^2 then
+        state.phase, state.outcome = "recover", "failed"
+        state.reason = "no clear gun-turret position within range of the nest"
+        return
+      end
+      state.spot = spot
+    end
+    if not approach(body, state.spot) then return end
+    local turret, err = Hands.place(body, {entity = "gun-turret", x = state.spot.x, y = state.spot.y})
+    if not turret then
+      state.phase, state.outcome, state.reason = "recover", "failed", err
+      return
+    end
+    state.placed[#state.placed + 1] = turret
+    state.spot = nil
+    local loaded, load_err, moved = Hands.insert(body, {into = "gun-turret",
+      x = turret.position.x, y = turret.position.y, item = state.ammo, count = state.per})
+    if not loaded or moved < state.per then
+      state.phase, state.outcome = "recover", "failed"
+      state.reason = load_err or "turret accepted fewer magazines than requested"
+      return
+    end
+    plan.step_started = game.tick
+    return
+  end
+
+  if state.phase == "retreat" then
+    local dx, dy = body.position.x - state.retreat.x, body.position.y - state.retreat.y
+    if dx * dx + dy * dy > 2.25 then Body.walk_to(state.retreat, 1.5); return end
+    Body.halt()
+    state.phase, state.wait_started, state.next_check = "wait", state.wait_started or game.tick, game.tick
+    plan.step_started = game.tick
+    return
+  end
+
+  if state.phase == "topup" then
+    local turret = state.topup
+    if turret.valid and Hands.carrying(body, state.ammo) > 0 then
+      if not approach(body, turret.position) then return end
+      Hands.insert(body, {into = "gun-turret", x = turret.position.x,
+        y = turret.position.y, item = state.ammo,
+        count = math.min(state.per, Hands.carrying(body, state.ammo))})
+    end
+    state.topup, state.phase = nil, "retreat"
+    return
+  end
+
+  if state.phase == "wait" then
+    if game.tick < state.next_check then return end
+    state.next_check = game.tick + 60
+    local targets, spawners, worms = creep_targets(body, state)
+    if spawners < state.last_spawners then
+      for remaining = state.last_spawners - 1, spawners, -1 do
+        record(plan, "nest down", string.format("%d spawners remain", remaining))
+        announce(string.format("nest down; %d spawners remain.", remaining), "progress")
+      end
+      state.last_spawners = spawners
+    end
+    if #targets == 0 then state.phase, state.outcome = "recover", "cleared"; return end
+    local live = 0
+    for _, turret in ipairs(state.placed) do
+      if turret.valid then
+        live = live + 1
+        local held = turret.get_inventory(defines.inventory.turret_ammo)
+        if held and held.get_item_count(state.ammo) < 3 and Hands.carrying(body, state.ammo) > 0 then
+          state.topup = state.topup or turret
+        end
+      end
+    end
+    if live == 0 or game.tick - state.wait_started >= state.timeout then
+      state.phase, state.outcome = "recover", "failed"
+      state.reason = string.format("creep stopped with %d spawners and %d worms remaining (%d turrets survived)",
+        spawners, worms, live)
+    elseif state.topup then
+      state.phase = "topup"
+    end
+    return
+  end
+
+  if state.phase == "recover" then
+    local done, err = creep_recover(plan, body, state)
+    if done == false then return end
+    if done == nil then return fail(plan, "could not recover gun-turrets: " .. err) end
+    plan.creep_state = nil
+    if state.outcome == "failed" then return fail(plan, state.reason) end
+    record(plan, "cleared", string.format("%d spawners, %d worms at %.1f,%.1f; %d turrets recovered",
+      state.initial_spawners, state.initial_worms, state.centre.x, state.centre.y, state.recovered))
+    advance(plan)
+  end
+end
+
 HANDLERS.insert = function(plan, body, step)
   -- Remember whether the caller gave coordinates before this handler writes its
   -- own choice into step.x/step.y (a looping directive revisits the same step).
@@ -2099,6 +2303,7 @@ local function tick_body()
   local budget = STEP_TIMEOUT
   if step and step["do"] == "build_ghosts" then budget = BUILD_TIMEOUT end
   if step and step["do"] == "refuel_grid" then budget = 60 * 60 * 8 end
+  if step and step["do"] == "creep" then budget = 60 * 60 * 20 end
   if game.tick - plan.step_started > budget then
     local where = ""
     if step and step["do"] == "build_ghosts" then
