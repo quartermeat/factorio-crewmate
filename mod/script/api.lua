@@ -77,7 +77,13 @@ end
 local interface =
 {
   camera_follow = guarded(function(argument)
-    local state, err = Camera.follow(argument.player, argument.zoom)
+    local state, err = Camera.follow(argument.player, argument.zoom, argument.target)
+    if not state then return fail(err) end
+    return ok(state)
+  end),
+
+  camera_next = guarded(function(argument)
+    local state, err = Camera.next(argument.player)
     if not state then return fail(err) end
     return ok(state)
   end),

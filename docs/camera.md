@@ -17,7 +17,11 @@ bridge/crewmate call camera_status '{"player":"quartermeat"}'
 bridge/crewmate call camera_stop '{"player":"quartermeat"}'
 ```
 
-`zoom` is optional and defaults to 0.6. The player must already exist in the
+`zoom` is optional and defaults to 0.6. `target` (`crew` or `mate`) picks the body to
+follow; `camera_next '{"player":"quartermeat"}'` moves to the next body that exists
+(Crew, then Mate). `scripts/camera_button.py` is a small always-on-top **Next** button
+pinned to the VNC viewer's top-right corner that calls `camera_next`; `pilot.sh world`
+and `restart` start it alongside the viewer client. The player must already exist in the
 save. Calling `camera_follow` while they are offline records the choice for
 their next join. `camera_stop` restores a connected player's saved character;
 when called offline, it restores the character at their next join. A player

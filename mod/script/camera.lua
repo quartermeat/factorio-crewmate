@@ -4,6 +4,7 @@ local Body = require("script.body")
 local Camera = {}
 
 local DEFAULT_ZOOM = 0.6
+local TARGETS = {"crew", "mate"}
 
 local function entries()
   storage.crew = storage.crew or {}
@@ -18,12 +19,18 @@ local function camera_state(player, entry)
     connected = player.connected,
     controller = player.connected and player.controller_type or nil,
     zoom = entry and entry.zoom or nil,
+    target = entry and entry.target or "crew",
     has_original_character = entry and entry.character ~= nil and entry.character.valid or false,
   }
 end
 
-local function point_at_crew(player)
-  local body = Body.get()
+local function body_of(name)
+  if name == "crew" then return Body.get() end
+  return Body.with(name, Body.get)
+end
+
+local function point_at_crew(player, entry)
+  local body = body_of(entry and entry.target or "crew")
   if not body then return end
   if player.surface ~= body.surface or
       math.abs(player.position.x - body.position.x) > 0.05 or
@@ -44,11 +51,31 @@ local function activate(player, entry)
   end
   if player.controller_type == defines.controllers.spectator then
     player.zoom = entry.zoom
-    point_at_crew(player)
+    point_at_crew(player, entry)
   end
 end
 
-function Camera.follow(name, zoom)
+-- Move a following camera to the next body that exists (Crew, then Mate, then Crew).
+function Camera.next(name)
+  if type(name) ~= "string" or name == "" then return nil, "player name is required" end
+  local player = game.get_player(name)
+  if not player then return nil, "unknown player: " .. name end
+  local entry = entries()[player.index]
+  if not (entry and entry.following) then return nil, name .. " is not a camera; call camera_follow first" end
+  local current = 1
+  for i, target in ipairs(TARGETS) do if target == (entry.target or "crew") then current = i end end
+  for step = 1, #TARGETS do
+    local candidate = TARGETS[(current + step - 1) % #TARGETS + 1]
+    if body_of(candidate) then
+      entry.target = candidate
+      activate(player, entry)
+      return camera_state(player, entry)
+    end
+  end
+  return camera_state(player, entry)
+end
+
+function Camera.follow(name, zoom, target)
   if type(name) ~= "string" or name == "" then return nil, "player name is required" end
   local player = game.get_player(name)
   if not player then return nil, "unknown player: " .. name end
@@ -63,6 +90,10 @@ function Camera.follow(name, zoom)
   local entry = list[player.index] or {}
   entry.following = true
   entry.zoom = zoom or entry.zoom or DEFAULT_ZOOM
+  if target ~= nil then
+    if target ~= "crew" and target ~= "mate" then return nil, "target must be crew or mate" end
+    entry.target = target
+  end
   list[player.index] = entry
   activate(player, entry)
   return camera_state(player, entry)
@@ -113,7 +144,7 @@ script.on_nth_tick(6, function()
       local player = game.get_player(index)
       if player and player.connected then
         if player.controller_type ~= defines.controllers.spectator then activate(player, entry) end
-        if player.controller_type == defines.controllers.spectator then point_at_crew(player) end
+        if player.controller_type == defines.controllers.spectator then point_at_crew(player, entry) end
       end
     end
   end
