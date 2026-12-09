@@ -97,7 +97,15 @@ class DecisionTests(unittest.TestCase):
         obs={"machines":[{"id":3,"name":"iron-chest","x":0,"y":0,"output":{"repair-pack":12}}],"inventory":{},
              "repair":{"damaged":69,"worst":[{"name":"chemical-plant","x":-7,"y":-29,"pct":64}],
                        "ghosts":{"transport-belt":{"count":11,"x":7,"y":-48},"small-electric-pole":{"count":1,"x":1,"y":1}}}}
-        found=pilot_carl.repair_alerts(obs)
+        with tempfile.TemporaryDirectory() as d:
+            old = pilot_carl.PILOT
+            pilot_carl.PILOT = Path(d)
+            try:
+                self.assertEqual(len(pilot_carl.repair_alerts(obs)), 1)  # no heal orders before the verb is live
+                (Path(d) / "repair-verb-live").write_text("")
+                found=pilot_carl.repair_alerts(obs)
+            finally:
+                pilot_carl.PILOT = old
         self.assertTrue(found[0].startswith("REPAIR - DESTROYED: 11 transport-belt near (7,-48)"))
         self.assertIn("chemical-plant (-7,-29) 64%", found[1]); self.assertIn("u3 iron-chest output 12", found[1])
         self.assertEqual(pilot_carl.repair_alerts({**obs,"repair":{"damaged":2,"worst":[{"name":"x","x":0,"y":0,"pct":90}],"ghosts":{}}}),[])

@@ -108,7 +108,10 @@ def repair_alerts(observation):
         out.append("REPAIR - DESTROYED: " + "; ".join(parts[:5]) + ". Assign Mate to rebuild them with build_ghosts, items from stock "
                    "or an assembler (never hand-crafted).")
     worst = damage.get("worst") or []
-    if damage.get("damaged") and worst and worst[0]["pct"] < 75:
+    # Healing needs the mod's `repair` verb; the running server may predate it.
+    # The EPM creates PILOT/repair-verb-live after reloading the mod.
+    healing = (PILOT / "repair-verb-live").exists()
+    if healing and damage.get("damaged") and worst and worst[0]["pct"] < 75:
         packs = stock_sources(observation, "repair-pack")
         out.append(f"REPAIR - DAMAGED: {damage['damaged']} entities hurt, worst "
                    + ", ".join(f"{w['name']} ({w['x']},{w['y']}) {w['pct']}%" for w in worst[:4])
