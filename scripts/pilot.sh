@@ -36,8 +36,13 @@ set -o pipefail
 # "BODY wait N": pause N seconds (max 300) between polls while plans run in game time.
 if [[ \${1:-} == wait ]]; then sleep "\$(( \${2:-60} > 300 ? 300 : \${2:-60} ))"; exit 0; fi
 log="$pilot/actions.jsonl"
+if ! refusal=\$(python3 "$repo/scripts/pilot_guard.py" "$pilot" $body check "\$@"); then
+  python3 -c 'import json,sys,time; print(json.dumps({"t":time.strftime("%Y-%m-%dT%H:%M:%S%z"),"body":sys.argv[1],"args":sys.argv[3:],"exit":3,"refused":sys.argv[2]}))' "$body" "\$refusal" "\$@" >> "\$log"
+  printf '%s\n' "\$refusal" >&2; exit 3
+fi
 out=\$(CREWMATE_RCON_PASSWORD=\$(cat "$state/rcon-password") "$binary" -rcon $rcon -body $body -directives "$repo/directives" "\$@" 2>&1); code=\$?
 python3 -c 'import json,sys,time; print(json.dumps({"t":time.strftime("%Y-%m-%dT%H:%M:%S%z"),"body":sys.argv[1],"args":sys.argv[2:-2],"exit":int(sys.argv[-2]),"bytes":len(sys.argv[-1]),"head":sys.argv[-1][:400]}))' "$body" "\$@" "\$code" "\$out" >> "\$log"
+[[ \$code == 0 ]] && python3 "$repo/scripts/pilot_guard.py" "$pilot" $body spent "\$@"
 printf '%s\n' "\$out"
 exit \$code
 EOF

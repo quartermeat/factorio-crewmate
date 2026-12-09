@@ -365,8 +365,10 @@ never repeat a move that did not change anything; pick a different, bolder actio
 machine appears there three times, the chain is starved upstream: act on the
 ROOT SHORTAGE alert instead of moving the trickle again.
 Assign Mate concrete work often: what to fetch, build, mine or defend, with
-coordinates and item counts from the observation. Read Mate's mailbox notes and
-answer its requests with an assign. Otherwise choose a meaningful
+coordinates and item counts from the observation. Mate cannot hand-craft: only assign
+builds whose items exist in a chest, an output or a pocket, or first assign an assembler
+to make them. Assign builds only to answer an alert or a ROOT SHORTAGE. Do not accept
+Mate's offers of side projects. Answer Mate's blockers and requests for materials. Otherwise choose a meaningful
 physical action to improve science throughput. When lab_options is nonempty, it lists
 currently possible deliveries ranked by how many other pack types the lab holds.
 Prefer response {"option":0,"reason":"..."} for the best ranked delivery. Use the
