@@ -20,6 +20,7 @@ RCON = os.environ.get("CREWMATE_CAMPAIGN_RCON", "127.0.0.1:27016")
 PAUSE = int(os.environ.get("PILOT_CARL_PAUSE", "10"))
 FAIL_PAUSE = int(os.environ.get("PILOT_CARL_FAIL_PAUSE", "60"))
 ASSIGN_REPEAT = int(os.environ.get("PILOT_CARL_ASSIGN_REPEAT", "1800"))
+HISTORY = 8
 
 
 
@@ -58,7 +59,9 @@ MACHINES = """local a={} local f=game.forces.player local function items(i)
  if e.type=="lab" then m.input=items(e.get_inventory(defines.inventory.lab_input))
  elseif e.type=="container" then m.output=items(e.get_inventory(defines.inventory.chest))
  else m.output=items(e.get_output_inventory()) if e.type=="assembling-machine" then
- local r=e.get_recipe() if r then m.recipe=r.name m.input=items(e.get_inventory(defines.inventory.crafter_input)) end end end
+ local r=e.get_recipe() if r then m.recipe=r.name m.input=items(e.get_inventory(defines.inventory.crafter_input))
+ m.need={} for _,g in pairs(r.ingredients) do if g.type=="item" then m.need[g.name]=g.amount end end
+ m.makes={} for _,g in pairs(r.products) do m.makes[#m.makes+1]=g.name end end end end
  a[#a+1]=m end rcon.print(helpers.table_to_json(a))"""
 
 
@@ -75,9 +78,76 @@ def alerts(observation):
     power = observation.get("power", {})
     if unpowered:
         out.append(f"POWER: {len(unpowered)} of {len(crafters)} electric machines have no or low power. Generators: {json.dumps(power, separators=(',', ':'))}. Feeding unpowered machines does nothing.")
+    research = observation.get("research") or {}
+    if "research" in observation and not research.get("current") and not research.get("queue"):
+        out.append("RESEARCH IDLE: nothing is being researched. Queue the next available tech on the path to rocket-silo now.")
     if not power.get("steam-engine") and not power.get("steam-turbine"):
         out.append("POWER PLANT GONE: no steam engines or turbines exist. Rebuilding power (and defending it) comes before everything else.")
     return out
+
+
+def stock_sources(observation, item):
+    """Where an item can be had right now: Crew's pocket and machine/chest outputs."""
+    found = []
+    if observation["inventory"].get(item):
+        found.append(f"Crew pocket {observation['inventory'][item]}")
+    for m in observation["machines"]:
+        if m.get("output", {}).get(item):
+            found.append(f"u{m['id']} {m['name']} output {m['output'][item]}")
+    return found
+
+
+def root_shortages(observation, limit=3):
+    """Trace each missing science pack upstream to the first ingredient nobody has in stock.
+
+    Deterministic: a small model patches the nearest gap; this names the real one."""
+    labs = [m for m in observation["machines"] if m["name"] == "lab"]
+    wanted = list(observation.get("required_packs") or [])
+    if not wanted:  # idle research: still keep every science line that exists flowing
+        wanted = sorted({p for m in observation["machines"] for p in m.get("makes") or [] if p.endswith("-science-pack")})
+    missing = [p for p in wanted if not any(l.get("input", {}).get(p) for l in labs)]
+    makers = {}
+    for m in observation["machines"]:
+        for product in m.get("makes") or []:
+            makers.setdefault(product, []).append(m)
+    out = []
+
+    def trace(item, chain, depth):
+        if len(out) >= limit:
+            return
+        chain = chain + [item]
+        producers = makers.get(item, [])
+        starved = []
+        for m in producers:
+            short = [i for i, n in (m.get("need") or {}).items() if m.get("input", {}).get(i, 0) < n]
+            if not short:
+                return  # a producer is already able to craft; not a root shortage
+            starved.append((m, short))
+        sources = stock_sources(observation, item)
+        if sources and len(chain) == 1:
+            return  # packs already in stock are lab_options' job
+        if sources:
+            out.append("ROOT SHORTAGE: " + " <- ".join(chain) + f". {item} is in stock at: " + "; ".join(sources[:4])
+                       + f". Move it into the machine that needs it.")
+            return
+        if not starved or depth >= 5:
+            out.append("ROOT SHORTAGE: " + " <- ".join(chain) + f". Nothing makes or holds {item}"
+                       + (f" except {'; '.join(sources[:4])}" if sources else "") + ". Build or fix its supply.")
+            return
+        m, short = starved[0]
+        for ingredient in short:
+            trace(ingredient, chain, depth + 1)
+
+    for pack in missing:
+        trace(pack, [], 0)
+    return out
+
+
+def remember(history, decision, outcome):
+    """Keep a short rolling record of Carl's own moves so it can see repetition."""
+    keys = ("action", "source", "target", "item", "count", "recipe", "tech", "option")
+    history.append({**{k: decision[k] for k in keys if k in decision}, "outcome": outcome[:160]})
+    del history[:-HISTORY]
 
 
 def assignment(text):
@@ -131,7 +201,7 @@ def observe():
         "mailbox": mailbox.read_text()[-1200:] if mailbox.exists() else "",
         "power": query(POWER),
     }
-    observation["alerts"] = alerts(observation)
+    observation["alerts"] = alerts(observation) + root_shortages(observation)
     return observation
 
 
@@ -239,6 +309,9 @@ Respond only with ONE JSON object. Do not call tools or run commands.
 FIRST read "alerts". An alert (no power, destroyed power plant, raid) outranks routine
 feeding: act on it yourself, and assign Mate the parts you cannot do now. Be active:
 never repeat a move that did not change anything; pick a different, bolder action.
+"recent" lists your own last moves and outcomes, oldest first. If the same item or
+machine appears there three times, the chain is starved upstream: act on the
+ROOT SHORTAGE alert instead of moving the trickle again.
 Assign Mate concrete work often: what to fetch, build, mine or defend, with
 coordinates and item counts from the observation. Read Mate's mailbox notes and
 answer its requests with an assign. Otherwise choose a meaningful
@@ -313,7 +386,9 @@ def main():
         raise SystemExit("existing campaign bridge, RCON password, and Carl are required")
     failures = 0
     feedback = None
+    history = []
     while not stop():
+        decided = None
         try:
             observation = observe()
             if observation["victory"]:
@@ -321,20 +396,24 @@ def main():
                 record("victory")
                 return
             observation["previous"] = feedback
+            observation["recent"] = history
             observation["lab_options"] = lab_options(observation)
             if observation["plan"].get("state") == "running":
                 delay = 12
             else:
                 decision = ask_carl(observation)
+                decided = decision
                 feedback = {"decision":decision}
                 command = validate(decision, observation)
                 if stop():
                     break
                 if command and command[0] == "assign":
                     assignment(command[1])
+                    remember(history, decision, "posted to Mate")
                     record("assign", decision=decision, tick=observation["tick"])
                 elif command:
                     result = call(*command)
+                    remember(history, decision, "sent")
                     record("action", decision=decision, command=command, result=result, tick=observation["tick"], research=observation["research"], previous_plan=observation["plan"])
                 else:
                     record("wait", reason=decision.get("reason",""), tick=observation["tick"])
@@ -343,6 +422,8 @@ def main():
         except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.TimeoutExpired) as error:
             failures += 1
             feedback = {"error":str(error)[:350],"previous_decision":(feedback or {}).get("decision")}
+            if decided:
+                remember(history, decided, "error: " + str(error))
             record("error", message=str(error)[:400], decision=feedback["previous_decision"], consecutive=failures)
             delay = min(FAIL_PAUSE * (2 ** min(failures - 1, 3)), 1800)
         deadline = time.monotonic() + delay

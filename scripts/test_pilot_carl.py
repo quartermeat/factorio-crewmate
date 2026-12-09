@@ -34,6 +34,8 @@ class DecisionTests(unittest.TestCase):
         self.assertTrue(any("POWER PLANT GONE" in a for a in found))
         self.assertTrue(any("1 of 1" in a for a in found))
         self.assertEqual(pilot_carl.alerts({**OBS, "power":{"steam-engine":2}}), [])
+        idle = pilot_carl.alerts({**OBS, "power":{"steam-engine":2}, "research":{"current":None,"queue":[]}})
+        self.assertTrue(idle and "RESEARCH IDLE" in idle[0])
 
     def test_assign_posts_once_to_mailbox(self):
         self.assertEqual(pilot_carl.validate({"action":"assign","task":"  build  turrets at the lake "}, OBS),
@@ -50,6 +52,30 @@ class DecisionTests(unittest.TestCase):
                     pilot_carl.assignment("build turrets at the lake")
             finally:
                 pilot_carl.PILOT = old
+
+    def test_root_shortage_traces_past_the_trickle(self):
+        machines=[{"id":1,"name":"lab","x":0,"y":0,"input":{}},
+                  {"id":2,"name":"assembling-machine-2","x":0,"y":0,"recipe":"chemical-science-pack","makes":["chemical-science-pack"],
+                   "need":{"engine-unit":2,"advanced-circuit":3,"sulfur":1},"input":{"advanced-circuit":6,"sulfur":74},"output":{}},
+                  {"id":3,"name":"assembling-machine-2","x":0,"y":0,"recipe":"engine-unit","makes":["engine-unit"],
+                   "need":{"steel-plate":1,"iron-gear-wheel":1,"pipe":2},"input":{"iron-gear-wheel":15,"pipe":4},"output":{}},
+                  {"id":4,"name":"iron-chest","x":0,"y":0,"output":{"steel-plate":12}}]
+        obs={"machines":machines,"inventory":{},"required_packs":["chemical-science-pack"]}
+        found=pilot_carl.root_shortages(obs)
+        self.assertEqual(len(found),1)
+        self.assertIn("chemical-science-pack <- engine-unit <- steel-plate", found[0])
+        self.assertIn("u4 iron-chest output 12", found[0])
+        obs["machines"]=machines[:3]
+        self.assertIn("Nothing makes or holds steel-plate", pilot_carl.root_shortages(obs)[0])
+        machines[0]["input"]={"chemical-science-pack":1}
+        self.assertEqual(pilot_carl.root_shortages({**obs,"machines":machines}),[])
+
+    def test_history_is_bounded_and_records_errors(self):
+        history=[]
+        for i in range(12):
+            pilot_carl.remember(history,{"action":"transfer","source":4857,"item":"advanced-circuit","count":i,"reason":"x"},"error: empty")
+        self.assertEqual(len(history),pilot_carl.HISTORY)
+        self.assertEqual(history[-1],{"action":"transfer","source":4857,"item":"advanced-circuit","count":11,"outcome":"error: empty"})
 
     def test_insert_uses_exact_observed_lab(self):
         command, args = pilot_carl.validate({"action":"insert","target":20,"count":2,"item":"logistic-science-pack"}, OBS)
