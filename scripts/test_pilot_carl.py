@@ -110,6 +110,15 @@ class DecisionTests(unittest.TestCase):
         self.assertIn("chemical-plant (-7,-29) 64%", found[1]); self.assertIn("u3 iron-chest output 12", found[1])
         self.assertEqual(pilot_carl.repair_alerts({**obs,"repair":{"damaged":2,"worst":[{"name":"x","x":0,"y":0,"pct":90}],"ghosts":{}}}),[])
 
+    def test_mining_alert_groups_stuck_drills_and_furnaces(self):
+        obs={"mining":{"drills":8,"stuck":[{"id":1,"name":"electric-mining-drill","x":22,"y":69,"status":"waiting_for_space_in_destination"},
+                                           {"id":2,"name":"electric-mining-drill","x":25,"y":69,"status":"waiting_for_space_in_destination"},
+                                           {"id":3,"name":"stone-furnace","x":23,"y":72,"status":"no_fuel"}]}}
+        found=pilot_carl.mining_alerts(obs)
+        self.assertTrue(found[0].startswith("MINING STALL: 2 of 8 drills stuck."))
+        self.assertIn("1 no_fuel (insert coal): u3 stone-furnace (23,72)", found[0])
+        self.assertEqual(pilot_carl.mining_alerts({"mining":{"drills":8,"stuck":[]}}),[])
+
     def test_insert_uses_exact_observed_lab(self):
         command, args = pilot_carl.validate({"action":"insert","target":20,"count":2,"item":"logistic-science-pack"}, OBS)
         self.assertEqual(command,"run_plan")

@@ -94,6 +94,14 @@ REPAIR = """local s=game.surfaces[1] local f=game.forces.player local hurt={} lo
  if not g[k] then g[k]={count=0,x=math.floor(e.position.x),y=math.floor(e.position.y)} end g[k].count=g[k].count+1 end
  rcon.print(helpers.table_to_json({damaged=n,worst=worst,ghosts=g}))"""
 
+# Fixed read-only mining probe: drills and furnaces that are stuck, with ids and places.
+MINING = """local s=game.surfaces[1] local names={} for k,v in pairs(defines.entity_status) do names[v]=k end local out={drills=0,stuck={}}
+ local want={waiting_for_space_in_destination=1,no_fuel=1,full_output=1,no_minable_resources=1,no_power=1}
+ for _,e in pairs(s.find_entities_filtered{force="player",type={"mining-drill","furnace"}}) do
+ if e.type=="mining-drill" then out.drills=out.drills+1 end local st=names[e.status]
+ if st and want[st] then out.stuck[#out.stuck+1]={id=e.unit_number,name=e.name,x=math.floor(e.position.x),y=math.floor(e.position.y),status=st} end end
+ rcon.print(helpers.table_to_json(out))"""
+
 AMMO_LOW = 20
 DEFENSE_TECH = ("stone-wall", "gun-turret", "laser-turret", "physical-projectile-damage-1", "weapon-shooting-speed-1")
 
@@ -118,6 +126,25 @@ def repair_alerts(observation):
                    + (f". Repair packs at: {'; '.join(packs[:3])}" if packs else ". No repair packs: set an assembler to repair-pack.")
                    + " Assign Mate to repair the worst first.")
     return out
+
+
+def mining_alerts(observation):
+    """Priority 4: stuck drills and the furnaces that stop them."""
+    mining = observation.get("mining") or {}
+    stuck = mining.get("stuck") or []
+    if not stuck:
+        return []
+    groups = {}
+    for e in stuck:
+        groups.setdefault(e["status"], []).append(e)
+    advice = {"no_fuel": "insert coal", "full_output": "take its output",
+              "waiting_for_space_in_destination": "output blocked: fix the furnace, belt or oil line it feeds",
+              "no_minable_resources": "ore is exhausted: assign Mate to move it", "no_power": "connect power"}
+    parts = [f"{len(es)} {status} ({advice[status]}): " + ", ".join(f"u{e['id']} {e['name']} ({e['x']},{e['y']})" for e in es[:4])
+             for status, es in sorted(groups.items(), key=lambda kv: -len(kv[1]))]
+    drills = sum(1 for e in stuck if "drill" in e["name"] or e["name"] == "pumpjack")
+    return [f"MINING STALL: {drills} of {mining.get('drills', 0)} drills stuck. " + "; ".join(parts)
+            + ". Act on the furnaces yourself; assign Mate an output inserter and fuel feed so it stays fixed."]
 
 
 def defense_alerts(observation):
@@ -282,7 +309,9 @@ def observe():
     }
     observation["defense"] = query(DEFENSE)
     observation["repair"] = query(REPAIR)
-    observation["alerts"] = repair_alerts(observation) + alerts(observation) + defense_alerts(observation) + root_shortages(observation)
+    observation["mining"] = query(MINING)
+    observation["alerts"] = (repair_alerts(observation) + alerts(observation) + defense_alerts(observation)
+                             + mining_alerts(observation) + root_shortages(observation))
     return observation
 
 
@@ -388,7 +417,7 @@ def ask_carl(observation):
 run by another agent. Win Space Age. This is a local game decision.
 Respond only with ONE JSON object. Do not call tools or run commands.
 FIRST read "alerts". They are in priority order: REPAIR, then POWER, then DEFENSE, then
-ROOT SHORTAGE, then routine science. Handle the first one you can act on yourself (reload turrets with
+MINING STALL, then ROOT SHORTAGE, then routine science. Handle the first one you can act on yourself (reload turrets with
 insert or transfer, queue defense research) and assign Mate the parts you cannot do now
 (rebuilding, repairing, walls and turrets, fighting). Never feed science while a REPAIR or DEFENSE alert stands
 unless Mate is already assigned to it and you have nothing to reload. Be active:
