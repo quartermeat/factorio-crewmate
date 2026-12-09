@@ -27,6 +27,20 @@ mkdir -p "$pilot/bin" "$pilot/sessions"
 
 rcon_call() { CREWMATE_RCON_PASSWORD=$(cat "$state/rcon-password") "$binary" -rcon "$rcon" "$@"; }
 
+# The owner watches over VNC: every world start or restart reconnects the viewer's game
+# client (owner ruling 2026-12-09). It waits for RCON, closes the stale client, and starts
+# a fresh one on the existing private display. Skipped quietly when no viewer is installed.
+viewer=${PILOT_VIEWER:-"$HOME/worktrees/factorio-live-view/scripts/factorio-view.py"}
+restart_viewer() {
+    [[ -f "$viewer" ]] || { echo "no viewer at $viewer; skipping" >&2; return 0; }
+    for _ in $(seq 1 90); do rcon_call exec "/sc rcon.print(1)" >/dev/null 2>&1 && break; sleep 2; done
+    pkill -TERM -f "factorio-view/client/config.ini" 2>/dev/null || true
+    for _ in $(seq 1 20); do pgrep -f "factorio-view/client/config.ini" >/dev/null || break; sleep 1; done
+    systemd-run --user --unit "factorio-client-local-$(date +%s)" -p Type=oneshot -p RemainAfterExit=yes \
+        /usr/bin/python3 "$viewer" client --mods "$state/mods" --width 858 --height 696 >/dev/null 2>&1 \
+        && echo "viewer client relaunched" || echo "viewer relaunch failed; run: python3 $viewer client --mods $state/mods" >&2
+}
+
 write_shim() {
     for body in crew mate; do
     cat > "$pilot/bin/$body" <<EOF
@@ -99,6 +113,7 @@ world)
         -personalities "$repo/personalities" > "$state/bridge.log" 2>&1 &
     echo $! > "$pidfile"
     write_shim
+    restart_viewer
     echo "pilot world hosting (bridge PID $(cat "$pidfile")); shims: $pilot/bin/crew $pilot/bin/mate"
     ;;
 restart)
@@ -116,6 +131,7 @@ restart)
         -personalities "$repo/personalities" > "$state/bridge.log" 2>&1 &
     echo $! > "$pidfile"
     write_shim
+    restart_viewer
     echo "pilot world reloaded from $save (bridge PID $(cat "$pidfile"))"
     ;;
 run)
