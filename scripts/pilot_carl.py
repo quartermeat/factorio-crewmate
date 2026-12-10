@@ -312,6 +312,24 @@ def query(script):
         raise ValueError("Factorio probe failed: " + raw[:260]) from error
 
 
+# Techs needing a science pack nobody has ever made. Queueing one stalls all research, and
+# nothing can un-queue it (2026-12-10: physical-projectile-damage-2, then defender).
+NO_PACKS = """local f=game.forces.player local made={} local o={}
+ local function has(n) if made[n]==nil then made[n]=false
+  for _,s in pairs(game.surfaces) do if f.get_item_production_statistics(s).get_input_count(n)>0 then made[n]=true end end end
+  return made[n] end
+ for n,t in pairs(f.technologies) do if not t.researched then for _,i in pairs(t.research_unit_ingredients) do
+  if not has(i.name) then o[#o+1]=n break end end end end
+ rcon.print(helpers.table_to_json(o))"""
+
+
+def affordable(techs, no_packs):
+    """Researchable techs whose packs have all been made before. All of them if none qualify
+    (the very first red packs), so research can still start."""
+    names = [tech if isinstance(tech, str) else tech["name"] for tech in techs]
+    return [name for name in names if name not in no_packs] or names
+
+
 def observe():
     victory = game(["exec", "/sc rcon.print(tostring(game.finished or game.finished_but_continuing))"])
     if victory == "true":
@@ -333,8 +351,7 @@ def observe():
         "plan": {key: plan[key] for key in ("state", "log", "error", "doing") if key in plan},
         "machines": machines,
         "research": {key: research.get(key) for key in ("current", "queue", "progress")},
-        "available_tech": [tech if isinstance(tech, str) else tech["name"]
-                           for tech in research.get("researchable_now", [])],
+        "available_tech": affordable(research.get("researchable_now", []), query(NO_PACKS)),
         "required_packs": required_packs,
         "position": status["body"].get("position"),
         "mailbox": mailbox.read_text()[-1200:] if mailbox.exists() else "",

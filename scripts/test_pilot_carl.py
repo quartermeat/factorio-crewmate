@@ -140,6 +140,12 @@ class DecisionTests(unittest.TestCase):
             finally:
                 pilot_carl.PILOT = old
 
+    def test_research_that_needs_a_pack_nobody_makes_is_not_offered(self):
+        techs=["engine",{"name":"defender"}]
+        self.assertEqual(pilot_carl.affordable(techs,["defender"]),["engine"])
+        self.assertEqual(pilot_carl.affordable(techs,{}),["engine","defender"])  # empty Lua table
+        self.assertEqual(pilot_carl.affordable(techs,["engine","defender"]),["engine","defender"])
+
     def test_insert_uses_exact_observed_lab(self):
         command, args = pilot_carl.validate({"action":"insert","target":20,"count":2,"item":"logistic-science-pack"}, OBS)
         self.assertEqual(command,"run_plan")
