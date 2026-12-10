@@ -122,12 +122,23 @@ class DecisionTests(unittest.TestCase):
     def test_nest_alert_targets_nearest_cluster_unless_under_attack(self):
         obs={"inventory":{"gun-turret":8,"piercing-rounds-magazine":110},
              "defense":{"enemies":0,"nests_200":7,"nest_targets":[{"x":90,"y":-40,"d":95,"spawners":3,"worms":1}]}}
-        found=pilot_carl.nest_alerts(obs)
-        self.assertTrue(found[0].startswith("NESTS: 7 spawners within 200 tiles. Nearest cluster at (90,-40)"))
-        self.assertIn('"do":"creep","x":90,"y":-40,"turrets":8,"per_turret":12}', found[0])
-        self.assertNotIn("make them", found[0])
-        self.assertIn("make them", pilot_carl.nest_alerts({**obs,"inventory":{}})[0])
-        self.assertEqual(pilot_carl.nest_alerts({**obs,"defense":{**obs["defense"],"enemies":3}}),[])
+        old = pilot_carl.PILOT
+        with tempfile.TemporaryDirectory() as d:
+            pilot_carl.PILOT = Path(d)
+            try:
+                found=pilot_carl.nest_alerts(obs)
+                self.assertTrue(found[0].startswith("NESTS: 7 spawners within 200 tiles. Nearest cluster at (90,-40)"))
+                self.assertIn('"do":"creep","x":90,"y":-40,"turrets":8,"per_turret":12}', found[0])
+                self.assertNotIn("make them", found[0])
+                self.assertIn("make them", pilot_carl.nest_alerts({**obs,"inventory":{}})[0])
+                self.assertEqual(pilot_carl.nest_alerts({**obs,"defense":{**obs["defense"],"enemies":3}}),[])
+                (Path(d) / "nests-hold").write_text("")
+                held = pilot_carl.nest_alerts(obs)
+                self.assertEqual(len(held), 1)
+                self.assertTrue(held[0].startswith("NESTS HOLD"))
+                self.assertNotIn("run_plan", held[0])
+            finally:
+                pilot_carl.PILOT = old
 
     def test_insert_uses_exact_observed_lab(self):
         command, args = pilot_carl.validate({"action":"insert","target":20,"count":2,"item":"logistic-science-pack"}, OBS)

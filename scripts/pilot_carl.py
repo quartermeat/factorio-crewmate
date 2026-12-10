@@ -163,6 +163,9 @@ def nest_alerts(observation):
     targets = threat.get("nest_targets") or []
     if not targets or threat.get("enemies"):
         return []  # nothing in range, or the base is under attack right now
+    # The EPM creates PILOT/nests-hold to pause attacks (e.g. while `creep` is broken).
+    if (PILOT / "nests-hold").exists():
+        return ["NESTS HOLD (EPM order): do not assign creep, nest attacks or nest kits. Work on the next alert instead."]
     t = targets[0]
     turrets = observation["inventory"].get("gun-turret", 0)
     ammo = max(observation["inventory"].get("piercing-rounds-magazine", 0), observation["inventory"].get("firearm-magazine", 0))
