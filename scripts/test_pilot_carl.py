@@ -120,11 +120,11 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(pilot_carl.mining_alerts({"mining":{"drills":8,"stuck":[]}}),[])
 
     def test_nest_alert_targets_nearest_cluster_unless_under_attack(self):
-        obs={"inventory":{"gun-turret":4,"piercing-rounds-magazine":50},
+        obs={"inventory":{"gun-turret":8,"piercing-rounds-magazine":110},
              "defense":{"enemies":0,"nests_200":7,"nest_targets":[{"x":90,"y":-40,"d":95,"spawners":3,"worms":1}]}}
         found=pilot_carl.nest_alerts(obs)
         self.assertTrue(found[0].startswith("NESTS: 7 spawners within 200 tiles. Nearest cluster at (90,-40)"))
-        self.assertIn('"do":"creep","x":90,"y":-40,"turrets":4', found[0])
+        self.assertIn('"do":"creep","x":90,"y":-40,"turrets":8,"per_turret":12}', found[0])
         self.assertNotIn("make them", found[0])
         self.assertIn("make them", pilot_carl.nest_alerts({**obs,"inventory":{}})[0])
         self.assertEqual(pilot_carl.nest_alerts({**obs,"defense":{**obs["defense"],"enemies":3}}),[])

@@ -166,13 +166,15 @@ def nest_alerts(observation):
     t = targets[0]
     turrets = observation["inventory"].get("gun-turret", 0)
     ammo = max(observation["inventory"].get("piercing-rounds-magazine", 0), observation["inventory"].get("firearm-magazine", 0))
-    need_turrets = 4 + 2 * (t.get("worms", 0) > 2)
-    need_ammo = need_turrets * 10
+    # 4 turrets and 40 magazines lost the whole kit to 3 spawners, 2 worms and ~40 small
+    # biters (2026-12-09).
+    need_turrets = 8 + 2 * (t.get("worms", 0) > 2)
+    need_ammo = need_turrets * 13
     kit = (f"Kit for Mate: {need_turrets} gun-turrets and {need_ammo} magazines (piercing preferred)"
            + ("" if turrets >= need_turrets and ammo >= need_ammo else "; make them in assemblers first (`mate chain gun-turret N`)"))
     return [f"NESTS: {threat.get('nests_200', len(targets))} spawners within {NEST_RANGE} tiles. Nearest cluster at ({t['x']},{t['y']}), "
-            f"{t['d']} tiles away: {t.get('spawners', 1)} spawners, {t.get('worms', 0)} worms. {kit}. Assign Mate: "
-            f'run_plan creep {{"do":"creep","x":{t["x"]},"y":{t["y"]},"turrets":{need_turrets}}}.']
+            f"{t['d']} tiles away: {t.get('spawners', 1)} spawners, {t.get('worms', 0)} worms. {kit}. Only once Mate carries the FULL kit, assign Mate: "
+            f'run_plan creep {{"do":"creep","x":{t["x"]},"y":{t["y"]},"turrets":{need_turrets},"per_turret":12}}. Never attack with less.']
 
 
 def defense_alerts(observation):
