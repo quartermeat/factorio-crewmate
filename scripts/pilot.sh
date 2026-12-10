@@ -106,6 +106,21 @@ You take over this body from an earlier pilot whose run stopped. Read the journa
     fi
 }
 
+# Pause between sessions. A short log means a usage limit or an error, so back off and
+# never spin -- unless the session ended cleanly, which is only a short turn.
+pause() {
+    local log=$1 left=10
+    if [[ $(wc -l < "$log") -lt 20 ]]; then
+        left=600
+        tail -n 1 "$log" | grep -q '"subtype":"success"' && tail -n 1 "$log" | grep -q '"is_error":false' && left=60
+    fi
+    while [[ $left -gt 0 ]]; do
+        sleep $(( left < 5 ? left : 5 )); left=$(( left - 5 ))
+        # A new EPM order ends a clean pause early; a real back-off runs its full course.
+        if [[ $left -le 60 ]] && python3 "$repo/scripts/pilot_orders.py" "$pilot" --peek; then break; fi
+    done
+}
+
 case ${1:-} in
 world)
     systemctl --user stop factorio-victory-epm.service || true
@@ -162,8 +177,7 @@ run)
         if rcon_call exec '/sc rcon.print(tostring(game.finished or game.finished_but_continuing))' 2>/dev/null | grep -q true; then
             echo "victory" > "$pilot/RESULT"; break
         fi
-        # Back off when Codex exits fast (usage limit or error) so the loop never spins.
-        if [[ $(wc -l < "$log") -lt 20 ]]; then sleep 600; else sleep 10; fi
+        pause "$log"
     done
     ;;
 run-carl)
@@ -182,7 +196,7 @@ run-mate)
         log="$pilot/sessions/mate-$(date +%Y%m%d-%H%M%S)-$n.jsonl"
         drive "$pilot/mate" session-started "$repo/docs/PILOT-MATE.md" \
             "Continue as Mate per docs/PILOT-MATE.md. Read ../journal.md and ../mailbox.md. Keep playing until victory or STOP-MATE." "$log"
-        if [[ $(wc -l < "$log") -lt 20 ]]; then sleep 600; else sleep 10; fi
+        pause "$log"
     done
     ;;
 status)
