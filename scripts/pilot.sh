@@ -48,12 +48,20 @@ restart_viewer() {
 
 write_shim() {
     for body in crew mate; do
-    cat > "$pilot/bin/$body" <<EOF
+    cat > "$pilot/bin/$body.new" <<EOF
 #!/usr/bin/env bash
 # Recorded entry point for the $body pilot.
 set -o pipefail
 # "BODY wait N": pause N seconds (max 300) between polls while plans run in game time.
-if [[ \${1:-} == wait ]]; then sleep "\$(( \${2:-60} > 300 ? 300 : \${2:-60} ))"; exit 0; fi
+# Mate also sees new EPM orders after each command, and they cut a wait short.
+orders() { [[ $body == mate ]] && python3 "$repo/scripts/pilot_orders.py" "$pilot" "\$@" >&2; }
+if [[ \${1:-} == wait ]]; then
+  for (( left = \${2:-60} > 300 ? 300 : \${2:-60}; left > 0; left -= 5 )); do
+    orders --peek && break
+    sleep "\$(( left < 5 ? left : 5 ))"
+  done
+  orders; exit 0
+fi
 # "BODY chain ITEM [COUNT]": read-only plan from raw resources up to the assembler that makes ITEM.
 if [[ \${1:-} == chain ]]; then shift; exec python3 "$repo/scripts/chain.py" $body "\$@"; fi
 log="$pilot/actions.jsonl"
@@ -65,9 +73,10 @@ out=\$(CREWMATE_RCON_PASSWORD=\$(cat "$state/rcon-password") "$binary" -rcon $rc
 python3 -c 'import json,sys,time; print(json.dumps({"t":time.strftime("%Y-%m-%dT%H:%M:%S%z"),"body":sys.argv[1],"args":sys.argv[2:-2],"exit":int(sys.argv[-2]),"bytes":len(sys.argv[-1]),"head":sys.argv[-1][:400]}))' "$body" "\$@" "\$code" "\$out" >> "\$log"
 [[ \$code == 0 ]] && python3 "$repo/scripts/pilot_guard.py" "$pilot" $body spent "\$@"
 printf '%s\n' "\$out"
+orders
 exit \$code
 EOF
-    chmod +x "$pilot/bin/$body"
+    chmod +x "$pilot/bin/$body.new" && mv "$pilot/bin/$body.new" "$pilot/bin/$body"
     done
 }
 
