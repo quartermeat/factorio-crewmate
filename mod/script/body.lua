@@ -31,14 +31,20 @@ local function crew()
   return storage.crew
 end
 
+-- Bodies besides Crew, each with its own storage slot, display name and colour.
+-- Guard is a protector body: it keeps turrets loaded and repaired.
+local OTHERS = {mate = {name = "Mate", color = {r = 0.35, g = 0.70, b = 0.90}},
+  guard = {name = "Guard", color = {r = 0.80, g = 0.25, b = 0.25}}}
+local ORDER = {"mate", "guard"}
+
 local function named_states()
   storage.crew = storage.crew or {}
-  storage.mate = storage.mate or {}
-  storage.bodies = storage.bodies or {crew = storage.crew, mate = storage.mate}
-  if active == "mate" then
-    storage.bodies.crew, storage.bodies.mate = storage.mate, storage.crew
-  else
-    storage.bodies.crew, storage.bodies.mate = storage.crew, storage.mate
+  for name in pairs(OTHERS) do storage[name] = storage[name] or {} end
+  storage.bodies = storage.bodies or {}
+  storage.bodies.crew = storage.crew
+  for name in pairs(OTHERS) do storage.bodies[name] = storage[name] end
+  if active ~= "crew" then
+    storage.bodies.crew, storage.bodies[active] = storage[active], storage.crew
   end
   return storage.bodies
 end
@@ -49,19 +55,26 @@ end
 function Body.with(name, action)
   named_states()
   name = name or "crew"
-  if name ~= "crew" and name ~= "mate" then error("unknown body: " .. tostring(name)) end
+  if name ~= "crew" and not OTHERS[name] then error("unknown body: " .. tostring(name)) end
   local previous = active
   if name == previous then return action() end
+  if previous ~= "crew" and name ~= "crew" then
+    -- Only one body is swapped in at a time: go back to Crew, then to the other.
+    return Body.with("crew", function() return Body.with(name, action) end)
+  end
+  -- The slot being exchanged with the legacy storage.crew: the body being
+  -- entered, or (returning to Crew) the one currently swapped in.
+  local slot = name == "crew" and previous or name
   local original = storage.crew or {}
-  local other = storage.mate or {}
-  if name == "mate" then
+  local other = storage[slot] or {}
+  if name ~= "crew" then
     other.personalities = original.personalities
     other.catalogue = original.catalogue
   end
-  storage.crew, storage.mate, active = other, original, name
+  storage.crew, storage[slot], active = other, original, name
   Voice.context(active)
   local success, a, b, c = pcall(action)
-  storage.crew, storage.mate, active = original, other, previous
+  storage.crew, storage[slot], active = original, other, previous
   Voice.context(active)
   if not success then error(a) end
   return a, b, c
@@ -69,15 +82,25 @@ end
 
 function Body.each(action)
   named_states()
-  local mate_state = storage.bodies.mate
+  local states = {}
+  for _, name in ipairs(ORDER) do states[name] = storage.bodies[name] end
   Body.with("crew", function() action("crew") end)
-  if mate_state and (mate_state.body or mate_state.respawn_at or mate_state.job or mate_state.plan) then
-    Body.with("mate", function() action("mate") end)
+  for _, name in ipairs(ORDER) do
+    local other = states[name]
+    if other and (other.body or other.respawn_at or other.job or other.plan) then
+      Body.with(name, function() action(name) end)
+    end
   end
 end
 
 function Body.name()
-  return active == "mate" and "Mate" or NAME
+  return OTHERS[active] and OTHERS[active].name or NAME
+end
+
+function Body.names()
+  local list = {"crew"}
+  for _, name in ipairs(ORDER) do list[#list + 1] = name end
+  return list
 end
 
 function Body.current()
@@ -133,7 +156,7 @@ function Body.spawn(surface, position, force)
   local body = surface.create_entity{name = "character", position = spot, force = force}
   if not body then return nil, "no room to spawn a character there" end
 
-  body.color = active == "mate" and {r = 0.35, g = 0.70, b = 0.90} or COLOR
+  body.color = OTHERS[active] and OTHERS[active].color or COLOR
   state.body = body
   state.goal = nil
   state.goal_gap = nil
@@ -155,14 +178,15 @@ function Body.ensure(force)
   if body then return body end
   local surface = game.surfaces.nauvis
   local position = {x = 0, y = 0}
-  if active == "mate" then
-    local first = storage.mate and storage.mate.body
+  if active ~= "crew" then
+    -- While another body is swapped in, its slot holds Crew's state: start beside Crew.
+    local first = storage[active] and storage[active].body
     if first and first.valid then
       surface, position = first.surface, first.position
     end
   end
   for _, player in pairs(game.connected_players) do
-    if player.character and active ~= "mate" then
+    if player.character and active == "crew" then
       surface, position = player.surface, player.position
       break
     end

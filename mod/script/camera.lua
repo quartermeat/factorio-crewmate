@@ -4,7 +4,7 @@ local Body = require("script.body")
 local Camera = {}
 
 local DEFAULT_ZOOM = 0.6
-local TARGETS = {"crew", "mate"}
+local TARGETS = {"crew", "mate", "guard"}
 
 local function entries()
   storage.crew = storage.crew or {}
@@ -91,7 +91,9 @@ function Camera.follow(name, zoom, target)
   entry.following = true
   entry.zoom = zoom or entry.zoom or DEFAULT_ZOOM
   if target ~= nil then
-    if target ~= "crew" and target ~= "mate" then return nil, "target must be crew or mate" end
+    local known = false
+    for _, name in ipairs(TARGETS) do if name == target then known = true end end
+    if not known then return nil, "target must be crew, mate or guard" end
     entry.target = target
   end
   list[player.index] = entry

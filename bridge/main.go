@@ -22,7 +22,7 @@ const version = "0.27.2"
 
 var (
 	address       = flag.String("rcon", "127.0.0.1:27015", "address of the game's RCON port")
-	bodyName      = flag.String("body", "crew", "body to control: crew or mate")
+	bodyName      = flag.String("body", "crew", "body to control: crew, mate or guard")
 	password      = flag.String("password", "", "RCON password (default: $CREWMATE_RCON_PASSWORD)")
 	save          = flag.String("save", "", "existing save to resume; omitted: generate a fresh session world")
 	executable    = flag.String("factorio", filepath.Join(home(), ".steam/steam/steamapps/common/Factorio/bin/x64/factorio"), "factorio executable")
@@ -131,8 +131,8 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
-	if *bodyName != "crew" && *bodyName != "mate" {
-		fmt.Fprintln(os.Stderr, "crewmate: -body must be crew or mate")
+	if *bodyName != "crew" && *bodyName != "mate" && *bodyName != "guard" {
+		fmt.Fprintln(os.Stderr, "crewmate: -body must be crew, mate or guard")
 		os.Exit(2)
 	}
 

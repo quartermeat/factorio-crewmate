@@ -8,6 +8,7 @@
 #                            edits, new verbs), backing up the save first
 #   scripts/pilot.sh run     keep a Codex session playing until victory or STOP
 #   scripts/pilot.sh run-carl  local Carl pilots the existing world (no server restart)
+#   scripts/pilot.sh run-guard  a second local Carl protects the base on the Guard body
 #   PILOT_AGENT=claude scripts/pilot.sh run|run-mate   Claude pilots (usage-limit fallback)
 #   scripts/pilot.sh status  pilot state, last actions, hand-craft ledger
 #
@@ -185,6 +186,12 @@ run-carl)
     flock -n 9 || { echo "Crew already has a pilot" >&2; exit 1; }
     [[ ! -e "$pilot/STOP" ]] || { echo "STOP exists; waiting for explicit resume" >&2; exit 0; }
     exec python3 "$repo/scripts/pilot_carl.py"
+    ;;
+run-guard)
+    exec 9>"$pilot/guard-controller.lock"
+    flock -n 9 || { echo "Guard already has a pilot" >&2; exit 1; }
+    [[ ! -e "$pilot/STOP" ]] || { echo "STOP exists; waiting for explicit resume" >&2; exit 0; }
+    PILOT_ROLE=guard exec python3 "$repo/scripts/pilot_carl.py"
     ;;
 run-mate)
     write_shim

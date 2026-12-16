@@ -189,3 +189,33 @@ class DecisionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GuardRoleTest(unittest.TestCase):
+    def setUp(self):
+        self.saved = pilot_carl.GUARD
+        pilot_carl.GUARD = True
+        self.obs = {"machines": [{"id": 5, "name": "gun-turret", "x": 1, "y": 2, "input": {}},
+                                 {"id": 6, "name": "assembling-machine-1", "x": 4, "y": 4,
+                                  "output": {"piercing-rounds-magazine": 30}}],
+                    "inventory": {"gun-turret": 1, "stone-furnace": 2, "repair-pack": 3},
+                    "available_tech": ["gate"], "research": {"queue": []}, "lab_options": []}
+
+    def tearDown(self):
+        pilot_carl.GUARD = self.saved
+
+    def test_guard_refuses_economy_moves(self):
+        for decision in ({"action": "queue", "tech": "gate"},
+                         {"action": "recipe", "target": 6, "recipe": "gear"},
+                         {"action": "place", "item": "stone-furnace", "x": 0, "y": 0}):
+            with self.assertRaises(ValueError):
+                pilot_carl.validate(decision, self.obs)
+
+    def test_guard_reloads_and_repairs(self):
+        kind, plan = pilot_carl.validate({"action": "transfer", "source": 6, "target": 5,
+                                          "item": "piercing-rounds-magazine", "count": 20}, self.obs)
+        self.assertEqual(plan["steps"][-1]["into"], "gun-turret")
+        kind, plan = pilot_carl.validate({"action": "repair", "x": 1, "y": 2}, self.obs)
+        self.assertEqual(plan["steps"], [{"do": "repair", "x": 1, "y": 2, "radius": 8}])
+        kind, plan = pilot_carl.validate({"action": "place", "item": "gun-turret", "x": 3, "y": 3}, self.obs)
+        self.assertEqual(plan["steps"][0]["entity"], "gun-turret")

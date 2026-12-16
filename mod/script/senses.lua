@@ -51,6 +51,8 @@ function Senses.remember_chat(player_name, message, from_player)
   local entry = append(crew())
   storage.mate = storage.mate or {}
   append(storage.mate)
+  storage.guard = storage.guard or {}
+  append(storage.guard)
   return entry
 end
 
