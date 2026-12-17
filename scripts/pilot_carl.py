@@ -340,9 +340,11 @@ def observe():
     victory = game(["exec", "/sc rcon.print(tostring(game.finished or game.finished_but_continuing))"])
     if victory == "true":
         return {"victory": True}
+    # Plan state first: a plan that ends between the two reads then still shows
+    # as running, instead of the pocket showing items it had not yet taken.
+    plan = call("plan_status")
     status = call("status")
     research = call("research_state")
-    plan = call("plan_status")
     required_packs = query("local a={} local r=game.forces.player.current_research if r then for _,v in pairs(r.research_unit_ingredients) do a[#a+1]=v.name end end rcon.print(helpers.table_to_json(a))")
     machines = query(MACHINES)
     for machine in machines:
