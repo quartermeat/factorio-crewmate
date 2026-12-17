@@ -1,6 +1,6 @@
 -- Full event history outside the save; only useful interruptions reach chat.
 local Voice = {}
-local BodyName = {crew = "Crew", mate = "Mate"}
+local BodyName = {crew = "Crew", mate = "Mate", guard = "Guard"}
 local active_body = "crew"
 function Voice.context(name) active_body = name end
 local HISTORY_LIMIT = 64
@@ -59,7 +59,7 @@ function Voice.say(message, kind, key)
     end
   end
   Voice.record(kind, message, nil, shown)
-  if shown then game.print("[color=0.85,0.55,0.30][" .. BodyName[active_body] .. "][/color] " .. message) end
+  if shown then game.print("[color=0.85,0.55,0.30][" .. (BodyName[active_body] or tostring(active_body)) .. "][/color] " .. message) end
   return shown
 end
 

@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Three bodies at once: Crew, Mate and Guard each get their own character and
@@ -35,6 +36,24 @@ func TestGuardBodyIntegration(t *testing.T) {
 			t.Fatalf("%s reports name %q, already used by %s", body, status.Body.Name, other)
 		}
 		names[status.Body.Name] = body
+	}
+	// A plan makes the body speak; that once failed for a name the voice did not know.
+	if _, err := game.Call("run_plan", map[string]any{"body": "guard", "name": "guard-walk",
+		"steps": []map[string]any{{"do": "goto_position", "x": 6, "y": 6, "within": 2}}}); err != nil {
+		t.Fatalf("guard run_plan: %v", err)
+	}
+	for i := 0; i < 40; i++ {
+		raw, err := game.Call("plan_status", map[string]any{"body": "guard"})
+		if err != nil {
+			t.Fatalf("guard plan_status: %v", err)
+		}
+		if strings.Contains(string(raw), `"failed"`) {
+			t.Fatalf("guard plan failed: %s", raw)
+		}
+		if strings.Contains(string(raw), `"done"`) {
+			break
+		}
+		time.Sleep(250 * time.Millisecond)
 	}
 	reply, err := game.client.Exec(`/sc rcon.print(game.surfaces.nauvis.count_entities_filtered{name="character"})`)
 	if err != nil {
