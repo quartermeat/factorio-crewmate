@@ -67,6 +67,15 @@ function Senses.chat_after(sequence)
   return {tick = game.tick, sequence = state.chat_sequence or 0, heard = recent}
 end
 
+function Senses.epm_chat_after(sequence)
+  local feed = Senses.chat_after(sequence)
+  for _, entry in ipairs(crew().epm_private or {}) do
+    if entry.seq > (sequence or 0) then feed.heard[#feed.heard + 1] = entry end
+  end
+  table.sort(feed.heard, function(a, b) return a.seq < b.seq end)
+  return feed
+end
+
 -- Chat is drained rather than read: each call returns what has been said since
 -- the last one, so the agent is not re-reading old lines every poll.
 function Senses.hear()
@@ -281,6 +290,22 @@ script.on_event(defines.events.on_console_chat, function(event)
   if player and Senses.chat_hook and Senses.chat_hook(player, event.message) then
     entry.handled = true
   end
+end)
+
+-- Only an actual player can originate a private coordinator message.
+commands.add_command("epm", "Privately address the linked coordinator.", function(command)
+  local player = command.player_index and game.get_player(command.player_index)
+  if not player then return end
+  if not command.parameter or command.parameter:match("^%s*$") then
+    player.print("Usage: /epm <message>")
+    return
+  end
+  local state = crew()
+  state.chat_sequence = (state.chat_sequence or 0) + 1
+  state.epm_private = state.epm_private or {}
+  table.insert(state.epm_private, {seq = state.chat_sequence, tick = game.tick, who = player.name,
+    direct = true, message = command.parameter})
+  while #state.epm_private > CHAT_HISTORY do table.remove(state.epm_private, 1) end
 end)
 
 return Senses

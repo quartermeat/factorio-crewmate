@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const version = "0.56.2"
+const version = "0.57.0"
 
 var (
 	address       = flag.String("rcon", "127.0.0.1:27015", "address of the game's RCON port")
@@ -149,6 +149,8 @@ func main() {
 		err = serve()
 	case "stop":
 		err = stopServer()
+	case "epm-inbox", "epm-read", "epm-reply":
+		err = epmLinkedCLI(command, arguments)
 	case "epm-chat":
 		err = runEPMChat()
 	case "mcp":

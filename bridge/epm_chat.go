@@ -22,6 +22,7 @@ type epmLine struct {
 	Seq, Tick uint64
 	Who       *string
 	Message   string
+	Direct    bool
 }
 type epmFeed struct {
 	Sequence, Tick uint64
@@ -33,6 +34,7 @@ type epmExchange struct {
 	Reply string
 }
 type epmSession struct {
+	link    *epmLink
 	jobs    *epmQueue
 	game    *Game
 	dir     string
@@ -58,6 +60,10 @@ func runEPMChat() error {
 	if err != nil {
 		return err
 	}
+	link, err := loadLink()
+	if err != nil {
+		return err
+	}
 	go jobs.run()
 	for {
 		pass, err := os.ReadFile(filepath.Join(home(), ".local/share/crewmate-campaign/rcon-password"))
@@ -66,7 +72,7 @@ func runEPMChat() error {
 		}
 		client, err := Dial(*address, strings.TrimSpace(string(pass)), 3*time.Second)
 		if err == nil {
-			s := epmSession{jobs: jobs, game: &Game{client: client}, dir: dir, play: epmPlay}
+			s := epmSession{link: link, jobs: jobs, game: &Game{client: client}, dir: dir, play: epmPlay}
 			log.Print("EPM connected, skipping backlog")
 			for s.step() == nil {
 				time.Sleep(700 * time.Millisecond)
@@ -114,7 +120,7 @@ func (s *epmSession) private(who, msg string, sole bool) (bool, error) {
 	}
 	cmd += " then "
 	if msg != "" {
-		cmd += "p.print(" + epmLiteral("[Codex EPM] "+msg) + ") "
+		cmd += "p.print(" + epmLiteral("[Factorio bridge] "+msg) + ") "
 	}
 	raw, err := s.game.client.Exec(cmd + `rcon.print("yes") else rcon.print("no") end`)
 	if err != nil {
@@ -174,7 +180,7 @@ func (s *epmSession) step() error {
 	if err != nil {
 		pid = 0
 	}
-	raw, err := s.game.Call("chat_after", epmMap{"sequence": s.last.Sequence})
+	raw, err := s.game.Call("epm_chat_after", epmMap{"sequence": s.last.Sequence})
 	if err != nil {
 		return err
 	}
@@ -202,6 +208,11 @@ func (s *epmSession) step() error {
 		default:
 		}
 	}
+	if s.link != nil {
+		if err := s.deliver(); err != nil {
+			return err
+		}
+	}
 	verified := make(map[string]bool)
 	for _, line := range f.Heard {
 		if line.Seq <= prev.Sequence || line.Seq > f.Sequence || line.Tick < prev.Tick || line.Tick > f.Tick || f.Tick-line.Tick > 300 || line.Who == nil {
@@ -210,14 +221,42 @@ func (s *epmSession) step() error {
 		prev.Sequence = line.Seq
 		who := *line.Who
 		msg := strings.TrimSpace(line.Message)
-		if (who != "" && who != "quartermeat") || msg == "" || strings.HasPrefix(msg, "/") {
+		if (who != "" && who != "quartermeat") || msg == "" || (!line.Direct && strings.HasPrefix(msg, "/")) {
 			continue
 		}
-		if epmExit.MatchString(msg) {
+		if !line.Direct && epmExit.MatchString(msg) {
 			return s.exit(who, pid)
 		}
-		if s.jobs != nil && (epmStatus.MatchString(msg) || epmWork.MatchString(msg)) {
+		if !line.Direct && s.jobs != nil && (epmStatus.MatchString(msg) || epmWork.MatchString(msg)) {
 			if err := s.jobCommand(who, msg, pid); err != nil {
+				return err
+			}
+			continue
+		}
+		if m := epmAddress.FindStringSubmatch(msg); m != nil || line.Direct {
+			if !line.Direct {
+				msg = m[1]
+			}
+			ok, err := s.private(who, "", false)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				continue
+			}
+			if s.link == nil {
+				_, err = s.private(who, "No coordinator thread is linked.", false)
+				if err != nil {
+					return err
+				}
+				continue
+			}
+			id, err := s.link.receive(who, msg)
+			if err != nil {
+				return err
+			}
+			go s.link.notify(id)
+			if _, err = s.private(who, "Queued for coordinator #"+id+".", false); err != nil {
 				return err
 			}
 			continue
@@ -228,7 +267,7 @@ func (s *epmSession) step() error {
 		if _, checked := verified[who]; !checked {
 			ack := ""
 			if len(s.pending) == 0 {
-				ack = "I hear you."
+				ack = "Game chat assistant heard you."
 			}
 			ok, err := s.private(who, ack, false)
 			if err != nil {
@@ -252,7 +291,7 @@ func (s *epmSession) step() error {
 	select {
 	case answer := <-s.busy:
 		s.busy = nil
-		ok, err := s.private(s.who, answer, false)
+		ok, err := s.private(s.who, "Game chat assistant: "+answer, false)
 		if err != nil {
 			return err
 		}

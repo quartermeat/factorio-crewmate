@@ -200,6 +200,10 @@ local interface =
     return ok(Senses.hear())
   end),
 
+  epm_chat_after = guarded(function(argument)
+    return ok(Senses.epm_chat_after(argument.sequence))
+  end),
+
   chat_after = guarded(function(argument)
     return ok(Senses.chat_after(argument.sequence))
   end),

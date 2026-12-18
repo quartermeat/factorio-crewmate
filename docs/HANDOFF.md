@@ -87,3 +87,27 @@ Jeremy prefers Factorio's original character animations. The extra pickaxe, axe 
 Fullscreen Play starts with effects enabled and music muted in the native profile. At launch the helper selects Spotify's current output via PulseAudio on PipeWire, falling back to Easy Effects and then the desktop default. This only affects the game. Compare the two sink IDs with `pactl --format=json list sink-inputs` during play. The viewer remains silent.
 
 Managed Play keeps native fullscreen and disables automatic minimization on focus loss in both Factorio and SDL. Seven effect categories are about 10% above their individual defaults. Master and game effects remain at unity gain. Keep changes scoped to the managed native profile in `~/.local/state/factorio-view/native/config.ini`.
+
+## Owner chat with the active coordinator
+
+Set the exact Codex coordinator thread UUID in the user-only file
+`~/.config/crewmate/epm-thread` and restart the epm-chat process to load it.
+With mod 0.15.6 loaded, the owner can type `/epm <message>` in the console.
+Slash messages use a separate feed from crew chat. Plain `EPM, <message>` also
+routes to the coordinator, except the existing work, status and exit commands.
+Other plain chat uses the game chat assistant.
+
+The bridge verifies the owner before recording a request and before privately
+printing its answer. A receipt identifies both sides of the exchange. The bridge
+contacts the existing Codex daemon through its user-local Unix control socket,
+steers the active turn or starts a turn on the already loaded target thread,
+and falls back to Codex's durable queue when live notification fails. Pending
+receipts survive reconnects. From the configured coordinator thread run
+`crewmate epm-inbox`, `crewmate epm-read RECEIPT`, and
+`crewmate epm-reply RECEIPT 'message'`. The reply is delivered when the owner
+is connected. A crash between private printing and receipt acknowledgement can
+cause a repeated print carrying the same receipt.
+
+The campaign goal is to script the algorithm that wins Factorio Space Age.
+Each decision should be reproducible from observed game state and checked
+against its expected outcome. Game chat gives Jeremy a direct oversight channel.
