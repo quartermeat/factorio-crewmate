@@ -65,3 +65,15 @@ To leave fullscreen, send this line by itself.
     EPM, exit game
 
 This returns the managed client to the viewer. The server and the three agents keep playing. Use **Spectate** if chat is unavailable. A separately launched Factorio client stays under your control.
+
+### Asking Codex to work in the background
+
+Join through **Play** and use ordinary chat without a slash. Start the line with `EPM, work` and describe a Factorio task. For example, send
+
+    EPM, work Investigate why research sometimes stalls and propose a fix.
+
+Watch for a private ticket acknowledgement. You can keep playing or leave while Codex works. To check back, send
+
+    EPM, status
+
+Each task runs in a separate copy of the Factorio project. Codex can investigate, prepare changes and run tests there. Changes need EPM review before they reach the live game. A task does not reopen the desktop conversation. Keep sensitive details out of team chat.

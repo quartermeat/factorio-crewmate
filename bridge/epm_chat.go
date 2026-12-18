@@ -33,6 +33,7 @@ type epmExchange struct {
 	Reply string
 }
 type epmSession struct {
+	jobs    *epmQueue
 	game    *Game
 	dir     string
 	play    func(bool) (int, error)
@@ -53,6 +54,11 @@ func runEPMChat() error {
 	if err := os.Chmod(dir, 0700); err != nil {
 		return err
 	}
+	jobs, err := openEPMQueue(dir)
+	if err != nil {
+		return err
+	}
+	go jobs.run()
 	for {
 		pass, err := os.ReadFile(filepath.Join(home(), ".local/share/crewmate-campaign/rcon-password"))
 		if err != nil {
@@ -60,7 +66,7 @@ func runEPMChat() error {
 		}
 		client, err := Dial(*address, strings.TrimSpace(string(pass)), 3*time.Second)
 		if err == nil {
-			s := epmSession{game: &Game{client: client}, dir: dir, play: epmPlay}
+			s := epmSession{jobs: jobs, game: &Game{client: client}, dir: dir, play: epmPlay}
 			log.Print("EPM connected, skipping backlog")
 			for s.step() == nil {
 				time.Sleep(700 * time.Millisecond)
@@ -187,6 +193,15 @@ func (s *epmSession) step() error {
 		s.who = ""
 		return nil
 	}
+	if s.jobs != nil && pid > 0 {
+		select {
+		case ticket := <-s.jobs.notify:
+			if _, err := s.private(ticket.Who, ticket.text(), true); err != nil {
+				return err
+			}
+		default:
+		}
+	}
 	verified := make(map[string]bool)
 	for _, line := range f.Heard {
 		if line.Seq <= prev.Sequence || line.Seq > f.Sequence || line.Tick < prev.Tick || line.Tick > f.Tick || f.Tick-line.Tick > 300 || line.Who == nil {
@@ -200,6 +215,12 @@ func (s *epmSession) step() error {
 		}
 		if epmExit.MatchString(msg) {
 			return s.exit(who, pid)
+		}
+		if s.jobs != nil && (epmStatus.MatchString(msg) || epmWork.MatchString(msg)) {
+			if err := s.jobCommand(who, msg, pid); err != nil {
+				return err
+			}
+			continue
 		}
 		if len(s.pending) > 0 && s.who != who {
 			continue
