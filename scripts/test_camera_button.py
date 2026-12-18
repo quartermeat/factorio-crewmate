@@ -59,3 +59,22 @@ class TestCamera(unittest.TestCase):
             self.camera.update("Play")
         self.gate.assert_called_with(False)
         self.assertIsNone(self.camera.active)
+
+
+class TestSpawn(unittest.TestCase):
+    @patch.object(camera, "bridge", return_value="created")
+    def test_single_fixed_command(self, bridge):
+        camera.spawn()
+        bridge.assert_called_once()
+        verb, command = bridge.call_args.args
+        self.assertEqual(verb, "exec")
+        self.assertTrue(command.startswith('/sc local p=game.get_player("quartermeat")'))
+        self.assertNotIn("\n", command)
+
+    @patch.object(camera, "bridge")
+    def test_only_confirmed_creation_succeeds(self, bridge):
+        for reply in ("Enemies near spawn", "Cannot execute command", ""):
+            with self.subTest(reply=reply):
+                bridge.return_value = reply
+                with self.assertRaisesRegex(RuntimeError, reply or "No spawn response"):
+                    camera.spawn()

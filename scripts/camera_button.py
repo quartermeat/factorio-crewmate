@@ -44,22 +44,42 @@ def spawn():
     # Fixed command. Never interpolate player names or chat into the console.
     command = """
         local p=game.get_player("quartermeat")
-        if not p or not p.connected or p.character or #p.get_associated_characters()>0
-           or p.controller_type~=defines.controllers.spectator or p.ticks_to_respawn then return end
+        if not p or not p.connected then return rcon.print("Player offline") end
+        if p.character or #p.get_associated_characters()>0 then return rcon.print("Character exists") end
+        if p.controller_type~=defines.controllers.spectator or p.ticks_to_respawn then
+            return rcon.print("Cannot spawn in current state")
+        end
         local s=game.surfaces.nauvis
         local pos=s.find_non_colliding_position("character",p.force.get_spawn_position(s),32,0.5)
-        if not pos then return end
-        local arg={player=p.name}
-        local function camera(fn)
-            return helpers.json_to_table(remote.call("crewmate",fn,arg))
+        if not pos then return rcon.print("Spawn blocked") end
+        if s.count_entities_filtered{force="enemy",position=pos,radius=48}>0 then
+            return rcon.print("Enemies near spawn")
+        end
+        local function camera(fn,arg)
+            return helpers.json_to_table(remote.call("crewmate",fn,arg or {player=p.name}))
         end
         local status=camera("camera_status")
-        if not status.ok or status.result.has_original_character then return end
-        if not camera("camera_stop").ok or p.character then return end
-        if p.teleport(pos,s) and p.create_character() then rcon.print("created") end
+        if not status.ok then return rcon.print("Camera unavailable") end
+        local old=status.result
+        if old.has_original_character then return rcon.print("Saved character exists") end
+        local body=s.create_entity{name="character",position=pos,force=p.force}
+        if not body then return rcon.print("Spawn blocked") end
+        local ok,err=pcall(function()
+            if old.following and not camera("camera_stop").ok then error("Cannot stop camera") end
+            if p.character then error("Character restored") end
+            p.set_controller{type=defines.controllers.character,character=body}
+        end)
+        if p.character==body then return rcon.print("created") end
+        if body.valid and not body.player then body.destroy() end
+        if old.following and not p.character then
+            local restored=camera("camera_follow",{player=p.name,target=old.target,zoom=old.zoom})
+            if not restored.ok then return rcon.print("Spawn and camera restore failed") end
+        end
+        rcon.print(ok and "Character attachment failed" or tostring(err))
     """
-    if bridge("exec", "/sc " + " ".join(command.split())) != "created":
-        raise RuntimeError("Could not spawn safely")
+    reply = bridge("exec", "/sc " + " ".join(command.split()))
+    if reply != "created":
+        raise RuntimeError(reply or "No spawn response")
 
 
 def process(pid):
@@ -204,7 +224,7 @@ class Button(Gtk.Window):
             self.toggle.set_tooltip_text("Create a new character at spawn" if missing else None)
             self.toggle.set_sensitive(True)
         except ERRORS as error:
-            self.next.set_label("Offline")
+            self.next.set_label("Failed" if action else "Offline")
             self.next.set_sensitive(False)
             self.toggle.set_label("Retry")
             self.toggle.set_tooltip_text(str(error))

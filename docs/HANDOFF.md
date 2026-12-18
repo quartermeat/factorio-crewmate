@@ -33,3 +33,9 @@ The live spectator had no associated character. All three characters belonged to
 ## Carl worker entry point
 
 The Crew and Guard pilot controllers pass `-worker` to Carl for each unattended model decision. Both retain their Bubblewrap sandbox, explicit model and context, and JSON decision format. Deploy this caller change together with the Carl release supporting the worker flag.
+
+## First spawn fix · v0.51.2
+
+The original Spawn & Play stopped following and moved the spectator to spawn without attaching a character. The corrected command creates a character at a clear location near the Nauvis spawn, checks for hostiles within 48 tiles and explicitly attaches the player. It refuses a second body or a pending respawn. If attachment fails it removes the unused new body and attempts to restore the previous camera.
+
+The live button attached quartermeat at (0, 0) with 250 HP and enabled viewer input. Four characters were present, including the three agents. Use Spectate and Play for subsequent transitions.
