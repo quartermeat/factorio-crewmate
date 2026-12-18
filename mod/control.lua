@@ -22,11 +22,3 @@ script.on_event(defines.events.on_player_joined_game, function(event)
   if Plan.joined then Plan.joined(event) end
   Lessons.observe(event)
 end)
-
-local Actions = require("script.actions")
-script.on_nth_tick(2, Actions.safe(Actions.tick))
-local built = Actions.safe(Actions.built)
-script.on_event(defines.events.on_built_entity, function(event)
-  Lessons.observe(event)
-  built(event)
-end)

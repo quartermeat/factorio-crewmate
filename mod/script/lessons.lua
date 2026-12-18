@@ -110,7 +110,7 @@ function Lessons.observe(event)
   if not ok then log("crewmate lessons: " .. tostring(err)) end
 end
 
-script.on_event({events.on_player_mined_entity, events.on_player_rotated_entity,
+script.on_event({events.on_built_entity, events.on_player_mined_entity, events.on_player_rotated_entity,
   events.on_player_flipped_entity, events.on_blueprint_settings_pasted, events.on_entity_settings_pasted,
   events.on_gui_closed, events.on_gui_opened, events.on_player_crafted_item}, Lessons.observe)
 return Lessons

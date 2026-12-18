@@ -60,8 +60,8 @@ The live Play test joined the existing campaign at 3440×1440 on the RTX 3090 Ti
 
 The first client joined with an empty name. The owner resolver recognizes that blank first player only on this seed while the named account is absent. It leaves Steam settings untouched. Check the connected player and owner attribution before relying on recorded placements.
 
-## Work chat and tool animations · v0.54.0
+## Work chat · v0.54.1
 
 Crew, Guard and Mate report plan steps to in-game chat, including automatic plans. A joining player gets a recap of running plans. Repeated identical work messages are suppressed for ten seconds. Restart the Carl pilot services after deploying the matching mod to enable non-plan notifications.
 
-Player mining, chopping and construction use short, character-anchored tool overlays. Check the server log for `crewmate actions` on rendering errors. [Player controls and chat](camera.md) covers the interaction. The original map and pilot history from the December 9 run are archived in `~/.local/share/factorio-campaign-backups/2026-12-09-182658-2478311414/1797557686817948105/`.
+Jeremy prefers Factorio's original character animations. The extra pickaxe, axe and hammer overlays were removed. [Player controls and chat](camera.md) covers the interaction. The original map and pilot history from the December 9 run are archived in `~/.local/share/factorio-campaign-backups/2026-12-09-182658-2478311414/1797557686817948105/`.
