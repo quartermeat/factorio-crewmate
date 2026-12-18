@@ -85,3 +85,5 @@ Jeremy prefers Factorio's original character animations. The extra pickaxe, axe 
 ## Play audio
 
 Fullscreen Play starts with effects enabled and music muted in the native profile. At launch the helper selects Spotify's current output via PulseAudio on PipeWire, falling back to Easy Effects and then the desktop default. This only affects the game. Compare the two sink IDs with `pactl --format=json list sink-inputs` during play. The viewer remains silent.
+
+Managed Play keeps native fullscreen and disables automatic minimization on focus loss in both Factorio and SDL. Seven effect categories are about 10% above their individual defaults. Master and game effects remain at unity gain. Keep changes scoped to the managed native profile in `~/.local/state/factorio-view/native/config.ini`.

@@ -54,7 +54,7 @@ esac
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, flag := range []string{"ExecStopPost=", "ExecStartPost=", "ExecStartPre=", "--no-block", "--fullscreen", "--force-graphics-preset very-high", "--mp-connect " + endpoint, "DISPLAY=:0", "--setenv=PULSE_SINK=test_sink"} {
+	for _, flag := range []string{"ExecStopPost=", "ExecStartPost=", "ExecStartPre=", "--no-block", "--fullscreen", "--force-graphics-preset very-high", "--mp-connect " + endpoint, "DISPLAY=:0", "--setenv=SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0", "--setenv=PULSE_SINK=test_sink"} {
 		if !strings.Contains(string(data), flag) {
 			t.Fatal(flag)
 		}
@@ -62,6 +62,11 @@ esac
 	cfg, err := os.ReadFile(native + "/config.ini")
 	if err != nil || !strings.Contains(string(cfg), soundDefaults) {
 		t.Fatal("missing sound defaults", err)
+	}
+	for _, setting := range []string{"[graphics]\nfull-screen=true\nminimize-on-focus-loss=false", "walking-sound-volume=0.50", "music-muted=true", "game-effects-volume=1"} {
+		if !strings.Contains(string(cfg), setting) {
+			t.Errorf("missing %q", setting)
+		}
 	}
 	if strings.Contains(string(data), "--disable-audio") {
 		t.Fatal("audio disabled")
