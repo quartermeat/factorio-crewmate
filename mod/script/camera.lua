@@ -142,6 +142,13 @@ function Camera.joined(event)
 end
 
 script.on_nth_tick(6, function()
+  -- Both managed clients use the owner slot. Also cover explicitly followed cameras.
+  for _, player in pairs(game.connected_players) do
+    local camera = entries()[player.index]
+    if (Owner.matches(player) or (camera and camera.following)) and not player.game_view_settings.show_entity_info then
+      player.game_view_settings.show_entity_info = true
+    end
+  end
   for index, entry in pairs(entries()) do
     if entry.following then
       local player = game.get_player(index)

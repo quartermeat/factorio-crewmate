@@ -264,14 +264,31 @@ function Senses.screenshot(options)
     return {error = "no connected player to render the shot; a graphical client must be joined"}
   end
   local position = options.position or (body and body.position) or player.position
+  local surface = body and body.surface or player.surface
+  local width, height, zoom = options.width or 1280, options.height or 720, options.zoom or 0.6
   local path = options.path or "crewmate/view.png"
+  if options.overview then
+    local machines = surface.find_entities_filtered{force = player.force, type = {
+      "assembling-machine", "furnace", "mining-drill", "lab", "rocket-silo", "agricultural-tower"}}
+    if #machines == 0 then return {error = "no production machines on " .. surface.name} end
+    local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
+    for _, machine in pairs(machines) do
+      local box = machine.bounding_box
+      left, top = math.min(left, box.left_top.x), math.min(top, box.left_top.y)
+      right, bottom = math.max(right, box.right_bottom.x), math.max(bottom, box.right_bottom.y)
+    end
+    position = {x = (left + right) / 2, y = (top + bottom) / 2}
+    width, height = options.width or 4096, options.height or 2160
+    zoom = math.min(1, width / (32 * (right - left + 12)), height / (32 * (bottom - top + 12)))
+    path = options.path or "crewmate/production.png"
+  end
   game.take_screenshot
   {
     by_player = player,
-    surface = body and body.surface or player.surface,
+    surface = surface,
     position = position,
-    resolution = {options.width or 1280, options.height or 720},
-    zoom = options.zoom or 0.6,
+    resolution = {width, height},
+    zoom = zoom,
     show_entity_info = true,
     show_gui = false,
     hide_clouds = true,

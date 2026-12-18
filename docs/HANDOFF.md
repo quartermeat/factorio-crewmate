@@ -111,3 +111,11 @@ cause a repeated print carrying the same receipt.
 The campaign goal is to script the algorithm that wins Factorio Space Age.
 Each decision should be reproducible from observed game state and checked
 against its expected outcome. Game chat gives Jeremy a direct oversight channel.
+
+## Production overview
+
+Play and Spectate keep Alt-mode enabled. To photograph the factory without moving the camera, run:
+
+    ~/.local/state/factorio-pilot/bin/crew call screenshot '{"overview":true}'
+
+Open `script-output/crewmate/production.png` under the rendering client's write-data directory (managed viewer: `~/.local/state/factorio-view/client`; Play: `~/.local/state/factorio-view/native`). A connected graphical client renders the PNG. The 4096×2160 view fits production buildings on Crew's current surface. For widely separated outposts, request a closer screenshot with position, zoom and resolution. Alt icons identify recipes; machine status or measured production confirms activity.

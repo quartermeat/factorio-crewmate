@@ -223,9 +223,10 @@ func tools() []Tool {
 			Name:        "crew_screenshot",
 			Description: "Render a screenshot from the body's position and return its file path. Requires a graphical client to be joined: a headless server cannot draw.",
 			InputSchema: object(map[string]any{
-				"zoom":   number("zoom, default 0.6; lower sees more"),
-				"width":  number("pixels, default 1280"),
-				"height": number("pixels, default 720"),
+				"overview": map[string]any{"type": "boolean", "description": "Fit the force’s production machines on the body’s surface"},
+				"zoom":     number("zoom, default 0.6; lower sees more"),
+				"width":    number("pixels, default 1280"),
+				"height":   number("pixels, default 720"),
 			}),
 			Call: "screenshot",
 		},
