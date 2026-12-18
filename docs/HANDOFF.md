@@ -29,3 +29,7 @@ Live checks covered viewer replacement and minimization. The game stayed up thro
 See [Playing and spectating](camera.md). The viewer now accepts local input while the private x11vnc server gates it. Keep the server's view-only startup, loopback binding, authentication and clipboard restrictions. The controls start locked. After a viewer replacement, use Play again to resume control. The camera service runs its lock command on exit.
 
 The live spectator had no associated character. All three characters belonged to the pilots. Spawn & Play requires an explicit click. No character was created during deployment. Live checks covered the spawn preconditions and pointer blocking, passing and blocking again. The character transitions were tested with mocks.
+
+## Carl worker entry point
+
+The Crew and Guard pilot controllers pass `-worker` to Carl for each unattended model decision. Both retain their Bubblewrap sandbox, explicit model and context, and JSON decision format. Deploy this caller change together with the Carl release supporting the worker flag.

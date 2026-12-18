@@ -621,7 +621,7 @@ def ask_model(prompt):
             "--dir", str(HOME / "pilot"), "--ro-bind", scratch, str(HOME / "pilot"),
             "--setenv", "HOME", str(HOME), "--setenv", "XDG_STATE_HOME", str(HOME / ".local/state"),
             "--setenv", "PATH", "/usr/bin:/bin", "--chdir", str(HOME / "pilot"),
-            "--", str(HOME / "carl"), "-context-limit", "16384", "-model", os.environ.get("PILOT_CARL_MODEL", "gemma4:26b"),
+            "--", str(HOME / "carl"), "-worker", "-context-limit", "16384", "-model", os.environ.get("PILOT_CARL_MODEL", "gemma4:26b"),
             "-cwd", str(HOME / "pilot"), "-prompt-file", str(HOME / "pilot/prompt.txt"),
         ]
         env = {k: v for k, v in os.environ.items() if k in ("LANG", "LC_ALL", "OLLAMA_HOST", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY")}
