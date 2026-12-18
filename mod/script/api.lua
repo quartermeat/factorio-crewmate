@@ -162,6 +162,7 @@ local interface =
   queue_research = guarded(function(argument)
     local queued, why = Job.queue_research(argument.tech)
     if not queued then return fail(why) end
+    Body.say("queued research: " .. queued.tech, "work")
     return ok(queued)
   end),
 

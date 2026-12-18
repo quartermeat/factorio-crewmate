@@ -1,20 +1,18 @@
--- Full event history outside the save; only useful interruptions reach chat.
+-- Full event history outside the save; report work as it changes.
 local Voice = {}
 local BodyName = {crew = "Crew", mate = "Mate", guard = "Guard"}
 local active_body = "crew"
 function Voice.context(name) active_body = name end
 local HISTORY_LIMIT = 64
 
--- What is worth interrupting a player for. Everything else is still recorded;
--- it just does not land in chat.
 local SHOWN = {reply = true, milestone = true, life = true, error = true,
-  goal = true, stuck = true}
+  goal = true, stuck = true, progress = true, work = true}
 
 -- Kinds that state a standing condition rather than report an event: saying one
 -- twice in a row tells you nothing the first did not. They are held back until
 -- the condition changes or the gap elapses.
-local DEDUPED = {error = true, stuck = true, goal = true}
-local REPEAT_GAP = {error = 60 * 60, stuck = 60 * 30, goal = 60 * 60 * 10}
+local DEDUPED = {work = true, progress = true, error = true, stuck = true, goal = true}
+local REPEAT_GAP = {work = 60 * 10, progress = 60 * 10, error = 60 * 60, stuck = 60 * 30, goal = 60 * 60 * 10}
 local DEFAULT_GAP = 60 * 60
 
 local function state()
@@ -42,12 +40,22 @@ function Voice.record(kind, message, detail, shown)
   if not success then log("crewmate event log: " .. tostring(err)) end
 end
 
+-- Work descriptions can contain caller-supplied names. Keep them on one
+-- line and prevent Factorio rich text from impersonating another speaker.
+function Voice.line(message)
+  local text = tostring(message):gsub("[%c%[%]]", " ")
+  if #text > 220 then
+    text = text:sub(1, 220):gsub("[\192-\255][\128-\191]*$", "") .. "..."
+  end
+  return "[color=0.85,0.55,0.30][" .. BodyName[active_body] .. "][/color] " .. text
+end
+
 function Voice.say(message, kind, key)
   kind = kind or "reply"
   local shown = SHOWN[kind] == true
   if shown and DEDUPED[kind] then
     local s = state()
-    key = key or message
+    key = key or (kind .. ":" .. tostring(message))
     local gap = REPEAT_GAP[kind] or DEFAULT_GAP
     local previous = s.last[key]
     if previous and game.tick >= previous and game.tick - previous < gap then
@@ -59,7 +67,7 @@ function Voice.say(message, kind, key)
     end
   end
   Voice.record(kind, message, nil, shown)
-  if shown then game.print("[color=0.85,0.55,0.30][" .. (BodyName[active_body] or tostring(active_body)) .. "][/color] " .. message) end
+  if shown then game.print(Voice.line(message)) end
   return shown
 end
 

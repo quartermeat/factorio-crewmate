@@ -1,6 +1,8 @@
 # Space Age campaign · 2026-12-17
 
-Keep the campaign visible. Use the one-cell viewer for Spectate and native fullscreen Factorio for Play. Restart the viewer after a game restart. Leave unrelated windows alone.
+Jeremy now joins the dedicated server from regular Factorio. On the same PC use Multiplayer → Connect to address → `127.0.0.1:34198`. Leave the player slot free for him. Keep the server and all three pilots running even when nobody is connected. Never stop Jeremy's own Factorio process.
+
+The older managed viewer and fullscreen switch share the same Steam identity. Keep the managed clients off during direct play. The world and restart scripts normally refresh the viewer. When handing back to direct play, verify the restart, then release just the managed client, camera overlay, desktop viewer and viewer monitor. Leave the private display stack available.
 
 ## Current campaign
 
@@ -28,7 +30,7 @@ Check the recipes and stock before each move. Supply iron plates to firearm maga
 
 At tick 41727525 Crew delivered 100 iron plates to 1489 through its normal plan interface. The inserter at (-2.5, -16.5) feeds 1482 automatically. Chest 1497 received piercing rounds. Mate counted four spawners and a worm at the oil field. Guard now sees loaded turrets separately from stock. On a missing model decision Crew can feed an existing powered magazine assembler when ammunition runs out and a turret is low.
 
-## Viewer operations
+## Optional managed viewer operations
 
 Both scripts/pilot.sh world and restart refresh the private client, desktop viewer and camera control. For the running campaign, scripts/pilot.sh watch starts the transient user monitor without cycling the game. Check systemctl --user status factorio-watch-monitor factorio-watch-local and carl desktop. The private display stack and factorio-live-view helper must already be installed. The monitor watches the private client PID, not the headless server. It cannot repair a failed private display or reconnect a disconnected client on its own.
 
@@ -57,3 +59,9 @@ The live Play test joined the existing campaign at 3440×1440 on the RTX 3090 Ti
 ## Seed 1816403792 · local player
 
 The first client joined with an empty name. The owner resolver recognizes that blank first player only on this seed while the named account is absent. It leaves Steam settings untouched. Check the connected player and owner attribution before relying on recorded placements.
+
+## Work chat and tool animations · v0.54.0
+
+Crew, Guard and Mate report plan steps to in-game chat, including automatic plans. A joining player gets a recap of running plans. Repeated identical work messages are suppressed for ten seconds. Restart the Carl pilot services after deploying the matching mod to enable non-plan notifications.
+
+Player mining, chopping and construction use short, character-anchored tool overlays. Check the server log for `crewmate actions` on rendering errors. [Player controls and chat](camera.md) covers the interaction. The original map and pilot history from the December 9 run are archived in `~/.local/share/factorio-campaign-backups/2026-12-09-182658-2478311414/1797557686817948105/`.

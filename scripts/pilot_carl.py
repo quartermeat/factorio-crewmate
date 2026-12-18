@@ -519,7 +519,12 @@ def validate(d, obs):
                        "unit_number":target["id"],"protect_player":True}])
     else:
         raise ValueError("unsupported decision")
-    return "run_plan", {"name":"Carl pilot", "automatic":True, "steps":steps}
+    # Use validated fields only, never the model's reason or mailbox text.
+    last = steps[-1]
+    name = action + " " + (last.get("recipe") or last.get("item") or last["entity"])
+    if "count" in last:
+        name = f"{action} {last['count']} {last['item']}"
+    return "run_plan", {"name":name, "automatic":True, "steps":steps}
 
 
 COOP = """The human leads by example. Support their builds, keep their space clear,
@@ -664,6 +669,23 @@ def ask_model(prompt):
         raise NoDecision("Carl returned no decision: " + stdout[-280:])
 
 
+def notify(activity, task=""):
+    # A chat outage must never replay an assignment or interrupt the pilot.
+    task = " ".join(re.sub(r"[^ -~]|[\[\]]", " ", task).split())
+    if len(task) > 160:
+        task = task[:157] + "..."
+    messages = {
+        "wait": "Standing by for defense work." if GUARD else "Standing by for factory work.",
+        "assign": f"Task for Mate: {task}",
+        "error": "Pilot action failed. Retrying after a pause.",
+    }
+    try:
+        call("say", {"message": messages[activity], "kind": "reply"})
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+        return False
+    return True
+
+
 def main():
     PILOT.mkdir(parents=True, exist_ok=True)
     if not BRIDGE.is_file() or not (STATE / "rcon-password").is_file() or not CARL.is_file():
@@ -671,6 +693,7 @@ def main():
     failures = 0
     feedback = None
     history = []
+    waiting = False
     while not stop():
         decided = None
         try:
@@ -683,6 +706,7 @@ def main():
             observation["recent"] = history
             observation["lab_options"] = [] if GUARD else lab_options(observation)
             if observation["plan"].get("state") == "running":
+                waiting = False
                 delay = 12
             else:
                 decision = choose(observation)
@@ -693,6 +717,7 @@ def main():
                     break
                 if command and command[0] == "assign":
                     assignment(command[1])
+                    notify("assign", command[1])
                     remember(history, decision, "posted to Mate")
                     record("assign", decision=decision, tick=observation["tick"])
                 elif command:
@@ -700,11 +725,18 @@ def main():
                     remember(history, decision, "sent")
                     record("action", decision=decision, command=command, result=result, tick=observation["tick"], research=observation["research"], previous_plan=observation["plan"])
                 else:
+                    if not waiting:
+                        waiting = notify("wait")
                     record("wait", reason=decision.get("reason",""), tick=observation["tick"])
+                if command:
+                    waiting = False
                 delay = PAUSE
             failures = 0
         except (OSError, ValueError, TypeError, KeyError, RuntimeError, subprocess.TimeoutExpired) as error:
             failures += 1
+            waiting = False
+            if failures == 1:
+                notify("error")
             feedback = {"error":str(error)[:350],"previous_decision":(feedback or {}).get("decision")}
             if decided:
                 remember(history, decided, "error: " + str(error))

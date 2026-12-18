@@ -38,3 +38,7 @@ Use those lessons in the next support plan. Report the next useful material deli
 Fair play applies to Mate: no item injection, teleport, scripted world edits, research cheats, or spawning machines. Use your body and existing directives. Read-only `/sc` queries are allowed. The `mate` wrapper records calls and directives. `mate exec` does not add body context to arbitrary console commands, so use it only for read-only inspection.
 
 Keep a private progress note in `mate-journal.md` in this directory, and post milestones and blockers to the shared mailbox. Stop when the shared `STOP-MATE` or `STOP` file appears, or when victory is confirmed.
+
+## In-game work updates
+
+Name plans for the task, quantity and destination so the player can follow your work. The mod reports plan activity in game. Use `mate call say '{"message":"Scouted coal east of spawn. Bringing 20 back for the furnaces."}'` with your own verified details for scouting results, supply requests, blockers and decisions outside plans. Keep reports short. Do not repeat polling results, private reasoning or terminal output.

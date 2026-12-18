@@ -16,6 +16,16 @@ OBS = {"machines":[{"id":20,"name":"lab","x":1,"y":2,"input":{}},
 
 
 class DecisionTests(unittest.TestCase):
+    def test_work_chat(self):
+        _, plan = pilot_carl.validate(dict(action="transfer", source=30, target=20,
+            item="logistic-science-pack", count=2, reason="private"), OBS)
+        self.assertEqual(plan["name"], "transfer 2 logistic-science-pack")
+        with patch.object(pilot_carl, "call") as call:
+            self.assertTrue(pilot_carl.notify("assign", "build\n [turrets]"))
+            call.assert_called_once_with("say", {"message": "Task for Mate: build turrets", "kind": "reply"})
+            call.side_effect = RuntimeError("private")
+            self.assertFalse(pilot_carl.notify("error"))
+
     def test_recipe_protects_human_and_pins_machine_through_execution(self):
         machine = dict(id=10, name="assembling-machine-1", x=7, y=8)
         decision = dict(action="recipe", target=10, recipe="iron-gear-wheel")

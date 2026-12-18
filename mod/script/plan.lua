@@ -30,20 +30,54 @@ local function crew()
   return storage.crew
 end
 
--- Work nobody asked for should not narrate itself. A directive the agent chose
--- on its own -- a standing order, a research pursuit, the second furnace it
--- builds while the first one burns -- still says what it is working towards,
--- but its individual milestones go to the log instead of into chat. Asked for
--- directly, the same directive reports everything.
 local function announce(message, kind, key)
-  kind = kind or "progress"
-  local plan = crew().plan
-  if kind == "milestone" and plan and plan.automatic then kind = "progress" end
-  Body.say(message, kind, key)
+  Body.say(message, kind or "progress", key)
+end
+
+-- Describe the work from structured parameters only. Never echo arbitrary
+-- message or blueprint fields while summarising a directive.
+local function describe(step)
+  local verb = tostring(step["do"]):gsub("_", " ")
+  local parts = {verb}
+  local function add(value, prefix)
+    if type(value) == "string" or type(value) == "number" then
+      parts[#parts + 1] = (prefix or "") .. value
+    end
+  end
+  add(step.count or step.amount)
+  add(step.item or step.recipe or step.resource or step.entity)
+  add(step.from, "from ")
+  add(step.into or step.to, "to ")
+  if type(step.x) == "number" and type(step.y) == "number" then
+    add(string.format("(%.1f, %.1f)", step.x, step.y), "at ")
+  else
+    add(step.at, "at ")
+  end
+  if verb == "wait" then add(tostring(step.ticks or 60) .. " ticks") end
+  return table.concat(parts, " ")
+end
+
+local function work_line(plan, step)
+  return string.format("%s %d/%d · %s", plan.name, plan.index, #plan.steps, describe(step))
+end
+
+function Plan.joined(event)
+  local player = game.get_player(event.player_index)
+  if not player then return end
+  Body.each(function()
+    local plan = crew().plan
+    if plan and plan.state == "running" and plan.steps[plan.index] then
+      Voice.reply(player, Voice.line(work_line(plan, plan.steps[plan.index])))
+    end
+  end)
 end
 
 local function record(plan, outcome, detail)
   plan.log[#plan.log + 1] = {step = plan.index, outcome = outcome, detail = detail, tick = game.tick}
+  if outcome == "took" or outcome == "inserted" or outcome == "repaired" or
+      outcome == "looted" or outcome == "waiting" or outcome == "fuelled" then
+    announce(outcome .. " " .. tostring(detail))
+  end
   Voice.record("step", outcome, {plan = plan.name, step = plan.index, detail = detail})
 end
 
@@ -67,7 +101,7 @@ end
 local function finish(plan)
   plan.state = "done"
   release(plan)
-  announce(string.format("%s: done.", plan.name), plan.automatic and "progress" or "milestone")
+  announce(string.format("%s: done.", plan.name), "milestone")
 end
 
 local function advance(plan)
@@ -2432,6 +2466,15 @@ local function tick_body()
     return
   end
 
+  -- Handlers run four times per second. A splice can replace the step
+  -- without changing its index, so compare the actual step as well.
+  if plan.reported_step ~= step or plan.reported_index ~= plan.index then
+    plan.reported_step, plan.reported_index = step, plan.index
+    local verb = step["do"]
+    if verb ~= "label" and verb ~= "jump" and verb ~= "say" then
+      announce(work_line(plan, step), "work")
+    end
+  end
   local ok, err = pcall(handler, plan, body, step)
   if not ok then fail(plan, tostring(err)) end
 end

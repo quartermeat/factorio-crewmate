@@ -51,3 +51,11 @@ The headless integration test checks the remote contract using an offline
 player. It cannot check spectator input restrictions, character restoration,
 visual tracking, or surface transitions without a real second client. Those
 remain live-view acceptance checks.
+
+## Character actions
+
+In character mode the local player sees an animated tool at the shoulder. Ore mining uses a pickaxe, trees use an axe and placing a building triggers a short hammer swing. The mod draws these over the existing character. They do not drive movement, harvest items, alter inventory or speed up construction. Ghost placements do not strike. Rapid placement shares a swing across several pieces.
+
+## Following the team
+
+Open the in-game chat history to review what Crew, Mate and Guard are doing. The name identifies the pilot. Look for the plan, step, material or destination, then the outcome. The local server keeps a separate event history in `script-output/crewmate/events.jsonl`.
