@@ -1,3 +1,4 @@
+local Help = require("script.help")
 -- Observe the owner's actions only. Nothing here directs a body or reads chat.
 local Owner = require("script.owner")
 local Lessons = {}
@@ -112,5 +113,9 @@ end
 
 script.on_event({events.on_built_entity, events.on_player_mined_entity, events.on_player_rotated_entity,
   events.on_player_flipped_entity, events.on_blueprint_settings_pasted, events.on_entity_settings_pasted,
-  events.on_gui_closed, events.on_gui_opened, events.on_player_crafted_item}, Lessons.observe)
+  events.on_gui_opened, events.on_player_crafted_item}, Lessons.observe)
+script.on_event(events.on_gui_closed, function(event)
+  Lessons.observe(event)
+  Help.closed(event)
+end)
 return Lessons

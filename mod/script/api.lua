@@ -763,38 +763,15 @@ local function request_making(player, parameter)
   request_directive(player, "make", parameters)
 end
 
-local HELP =
-{
-  "Just talk to me in chat -- 'make me five furnaces', 'get the research going'. These commands do the same thing:",
-  "/crew come       -- I show up and follow you; no class needed",
-  "/crew research   -- take the research you queued: make its science and carry it to the labs",
-  "/crew build <item> [n] -- gather what it takes, make n and put them down by you",
-  "/crew stop       -- stop whatever I am doing and wait for you",
-  "/crew status     -- where I am and what I am doing",
-  "/crew aim        -- the technology my class would work towards, and why",
-  "/crew auto [on|off] -- let my class pick research and chores by itself (off by default)",
-  "/crew            -- the classes I can be (flavour only)",
-  "/crew do build   -- what I can build; add -bp for blueprints only",
-  "/crew pin [off] -- mark me on the map so you can find me",
-  "/crew take <item> [n]  -- hand me some of your items",
-  "/crew give [item]      -- hand them back",
-  "/crew do [directive]   -- list directives, or carry one out",
-  "/crew mine <ore> [n]   -- go and hand-mine some ore",
-  "/crew make [thing] [n] -- list what I can make, or make one",
-  "/crew personality [who] [second] -- who I am; first decides, second fills in",
-}
+local Help = require("script.help")
 
 local function run_command(command)
-  local player = game.get_player(command.player_index)
-  if not player then return end
+  local player = command.player_index and game.get_player(command.player_index)
   local parameter = command.parameter or ""
-  Voice.record("command", parameter, {player = player.name})
   local verb, rest = parameter:match("^(%S*)%s*(.*)$")
-
-  if verb == "help" then
-    for _, line in ipairs(HELP) do reply(player, line) end
-    return
-  end
+  if verb == "help" then return Help.open(player, rest) end
+  if not player then return end
+  Voice.record("command", parameter, {player = player.name})
 
   -- Bare `/crew` is the menu, not a command. It reports nothing and starts
   -- nothing: the first thing anyone needs is the list of classes to pick from.
@@ -1021,7 +998,7 @@ end
 
 -- Two names for the same thing: /agent is what it is, /crew is what the fingers
 -- already know.
-commands.add_command("crew", "Crew: /crew help for what it understands.", run_command)
+commands.add_command("crew", "Open the Crewmate field guide with /crew help. Look up one command with /crew help <topic>.", run_command)
 commands.add_command("agent", "Crew, under its other name.", run_command)
 
 script.on_init(function()

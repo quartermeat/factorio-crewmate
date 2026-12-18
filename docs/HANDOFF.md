@@ -133,3 +133,7 @@ Click the tiled viewer to focus it. Use the mouse wheel to zoom and hold WASD to
 ## Addressed game chat
 
 The managed Play listener routes owner chat by avatar name. See [Addressing the bots](camera.md#addressing-the-bots). Crew, Mate and Guard each receive requests in their own pilot inbox. Brute accepts start, pause and status directly. The listener delivers pilot replies privately while the owner is in Play.
+
+## Crewmate field guide
+
+In the console, enter `/crew help` and close the console to browse sections and commands. The example field supports copying. Enter `/crew help build` for one command or `/crew help text build` for a private chat reference. Factorio's native `/help crew` points players to the guide. Escape or Close dismisses the menu.
