@@ -1,4 +1,15 @@
-# Viewer camera
+# Playing and spectating
+
+Use the controls in the top right of the Factorio viewer. **Next** switches
+between Crew, Mate and Guard. **Play** returns you to your own character.
+If you have no saved character, **Spawn & Play** creates one near the Nauvis
+spawn point. Click inside Factorio for keyboard control.
+
+**Spectate** returns to the camera. Park somewhere safe first. Your character
+stays in the world and can be attacked while you watch. The agents keep playing
+in both modes.
+
+## Camera interface
 
 A connected player can be made a camera that follows Crew. The mod changes that
 player to Factorio's spectator controller, which cannot mine, build, craft, or
@@ -17,11 +28,11 @@ bridge/crewmate call camera_status '{"player":"quartermeat"}'
 bridge/crewmate call camera_stop '{"player":"quartermeat"}'
 ```
 
-`zoom` is optional and defaults to 0.6. `target` (`crew` or `mate`) picks the body to
+`zoom` is optional and defaults to 0.6. `target` (`crew`, `mate` or `guard`) picks the body to
 follow; `camera_next '{"player":"quartermeat"}'` moves to the next body that exists
-(Crew, then Mate). `scripts/camera_button.py` is a small always-on-top **Next** button
-pinned to the VNC viewer's top-right corner that calls `camera_next`; `pilot.sh world`
-and `restart` start it alongside the viewer client. The player must already exist in the
+(Crew, Mate, Guard). `scripts/camera_button.py` provides the viewer controls.
+Both `pilot.sh world` and `restart` start them alongside the viewer client.
+The player must already exist in the
 save. Calling `camera_follow` while they are offline records the choice for
 their next join. `camera_stop` restores a connected player's saved character;
 when called offline, it restores the character at their next join. A player

@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""A small always-on-top "Next" button pinned over the Factorio viewer's map-toggle buttons.
-
-Each click moves the viewer's camera to the next body (Crew -> Mate -> Crew) through the
-mod's camera_next remote call. The label shows who is being followed. The viewer itself
-stays view-only; this button is the only control.
-
-Usage: python3 scripts/camera_button.py [--player quartermeat]
-"""
+"""Switch the private Factorio viewer between spectator and character control."""
 
 import argparse
 import json
@@ -30,19 +23,138 @@ STATE = Path(os.environ.get("CREWMATE_CAMPAIGN_HOME", Path.home() / ".local/shar
 RCON = os.environ.get("CREWMATE_CAMPAIGN_RCON", "127.0.0.1:27016")
 
 
-def call(name, argument):
+VIEW = Path.home() / ".local/state/factorio-view"
+ERRORS = (KeyError, TypeError, RuntimeError, OSError, ValueError, subprocess.SubprocessError)
+
+
+def bridge(*args):
     env = {**os.environ, "CREWMATE_RCON_PASSWORD": (STATE / "rcon-password").read_text().strip()}
-    out = subprocess.run([str(STATE / "crewmate"), "-rcon", RCON, "call", name, json.dumps(argument)],
-                         env=env, capture_output=True, text=True, timeout=10)
+    out = subprocess.run([str(STATE / "crewmate"), "-rcon", RCON, *args],
+                         env=env, capture_output=True, text=True, timeout=4)
     if out.returncode:
-        raise RuntimeError((out.stderr or out.stdout).strip()[:120])
-    return json.loads(out.stdout)
+        raise RuntimeError("Game command failed")
+    return out.stdout.strip()
 
 
-def viewer_corner():
+def call(name, argument):
+    return json.loads(bridge("call", name, json.dumps(argument)))
+
+
+def spawn():
+    # Fixed command. Never interpolate player names or chat into the console.
+    command = """
+        local p=game.get_player("quartermeat")
+        if not p or not p.connected or p.character or #p.get_associated_characters()>0
+           or p.controller_type~=defines.controllers.spectator or p.ticks_to_respawn then return end
+        local s=game.surfaces.nauvis
+        local pos=s.find_non_colliding_position("character",p.force.get_spawn_position(s),32,0.5)
+        if not pos then return end
+        local arg={player=p.name}
+        local function camera(fn)
+            return helpers.json_to_table(remote.call("crewmate",fn,arg))
+        end
+        local status=camera("camera_status")
+        if not status.ok or status.result.has_original_character then return end
+        if not camera("camera_stop").ok or p.character then return end
+        if p.teleport(pos,s) and p.create_character() then rcon.print("created") end
+    """
+    if bridge("exec", "/sc " + " ".join(command.split())) != "created":
+        raise RuntimeError("Could not spawn safely")
+
+
+def process(pid):
+    if not pid.isdecimal():
+        raise RuntimeError("Invalid viewer PID")
+    return (Path("/proc") / pid / "cmdline").read_bytes().decode().split("\0")
+
+
+def session():
+    client = (VIEW / "client.pid").read_text().strip()
+    if str(VIEW / "client/config.ini") not in process(client):
+        raise RuntimeError("Client offline")
+    viewer = subprocess.check_output(["systemctl", "--user", "show", "factorio-watch-local.service",
+                                      "-p", "ControlGroup", "--value"], text=True, timeout=2).strip()
+    if viewer.endswith("/factorio-watch-local.service"):
+        for pid in (Path("/sys/fs/cgroup") / viewer.lstrip("/") / "cgroup.procs").read_text().split():
+            args = process(pid)
+            if {"-ViewOnly=0", "localhost::5903", str(VIEW / "vncpasswd"),
+                    "-AcceptClipboard=0", "-SendClipboard=0"}.issubset(args):
+                return client, pid
+    raise RuntimeError("Waiting for interactive viewer")
+
+
+def gate(enabled):
+    pid = (VIEW / "vnc.pid").read_text().strip()
+    args = process(pid)
+    auth = str(VIEW / "Xauthority")
+    if not {"-localhost", "-viewonly", "-nosel", "-rfbauth", str(VIEW / "vncpasswd"),
+            "-display", ":3", "-auth", auth, "-rfbport", "5903"}.issubset(args):
+        raise RuntimeError("Unexpected VNC server")
+    def remote(*options):
+        return subprocess.check_output(["/usr/bin/x11vnc", "-display", ":3", *options],
+                                       env={**os.environ, "XAUTHORITY": auth},
+                                       text=True, timeout=3, stderr=subprocess.DEVNULL).strip()
+    remote("-sync", "-R", "noviewonly" if enabled else "viewonly")
+    if remote("-Q", "viewonly") != f"ans=viewonly:{int(not enabled)}":
+        raise RuntimeError("Input switch failed")
+
+
+class Camera:
+    def __init__(self, player):
+        self.player = player
+        self.active = None
+        self.follow = {"target": "crew"}
+        self.lock()
+
+    def lock(self):
+        self.active = None
+        gate(False)
+
+    def request(self, name, **extra):
+        state = call("camera_" + name, {"player": self.player, **extra})
+        if not state.get("connected") or state.get("player") != self.player:
+            raise RuntimeError("Player offline")
+        if state["following"]:
+            self.follow = {"target": state["target"], "zoom": state["zoom"]}
+        return state
+
+    def update(self, action=None):
+        try:
+            current = session()
+            if self.active and current != self.active:
+                self.lock()
+            state = self.request("status")
+            if self.active and state["following"]:
+                self.lock()
+            if action == "Next":
+                if self.active or not state["following"]:
+                    raise RuntimeError("Not spectating")
+                state = self.request("next")
+            elif action == "Spectate":
+                self.lock()
+                state = self.request("follow", **self.follow)
+            elif action in ("Play", "Spawn & Play"):
+                if action == "Spawn & Play":
+                    if self.player != "quartermeat" or state["has_original_character"] or state["controller"] != 5:
+                        raise RuntimeError("Refresh player state")
+                    spawn()
+                    state = self.request("status")
+                elif state["following"] and state["has_original_character"]:
+                    state = self.request("stop")
+                if state["following"] or state["controller"] != 1 or current != session():
+                    raise RuntimeError("Character unavailable")
+                gate(True)
+                self.active = current
+            return state
+        except ERRORS:
+            self.lock()
+            raise
+
+
+def viewer_corner(pid):
     """Top-right corner of the VNC viewer window, or None when it is not on screen."""
     try:
-        ids = subprocess.run(["xdotool", "search", "--name", "TigerVNC"], capture_output=True, text=True).stdout.split()
+        ids = subprocess.run(["xdotool", "search", "--onlyvisible", "--all", "--pid", pid, "--name", "TigerVNC"], capture_output=True, text=True).stdout.split()
         for window in ids:
             geo = subprocess.run(["xdotool", "getwindowgeometry", window], capture_output=True, text=True).stdout
             pos = re.search(r"Position: (-?\d+),(-?\d+)", geo)
@@ -59,37 +171,52 @@ class Button(Gtk.Window):
         # A popup is placed exactly where we put it: the window manager does not tile,
         # resize or decorate it.
         super().__init__(type=Gtk.WindowType.POPUP, title="Factorio camera")
-        self.player = player
-        self.set_default_size(WIDTH, HEIGHT)
+        self.camera = Camera(player)
+        self.set_accept_focus(False)
         self.set_size_request(WIDTH, HEIGHT)
         self.set_resizable(False)
-        self.button = Gtk.Button(label="Next ▶")
-        self.button.set_tooltip_text("Move the camera to the next crewmate")
-        self.button.connect("clicked", self.next)
-        self.add(self.button)
+        row = Gtk.Box(spacing=2)
+        self.next = Gtk.Button(label="Next")
+        self.toggle = Gtk.Button(label="Play")
+        css = Gtk.CssProvider()
+        css.load_from_data(b"button {padding: 1px 4px; min-width: 0; font-size: 13px;}")
+        for button in (self.next, self.toggle):
+            button.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            button.connect("clicked", self.click)
+            row.pack_start(button, True, True, 0)
+        self.add(row)
+        GLib.timeout_add_seconds(3, self.refresh)
         self.refresh()
-        GLib.timeout_add_seconds(5, self.place)
+
+    def click(self, button):
+        self.refresh("Next" if button == self.next else button.get_label())
+
+    def refresh(self, action=None):
+        try:
+            state = self.camera.update(action)
+            playing = bool(self.camera.active)
+            following = state["following"]
+            missing = state["controller"] == 5 and not state["has_original_character"]
+            self.next.set_sensitive(following)
+            self.next.set_label("Next " + state["target"].capitalize() if following else "Next")
+            self.next.set_tooltip_text("Following " + state["target"].capitalize() if following else None)
+            self.toggle.set_label("Spectate" if playing else "Spawn & Play" if missing else "Play")
+            self.toggle.set_tooltip_text("Create a new character at spawn" if missing else None)
+            self.toggle.set_sensitive(True)
+        except ERRORS as error:
+            self.next.set_label("Offline")
+            self.next.set_sensitive(False)
+            self.toggle.set_label("Retry")
+            self.toggle.set_tooltip_text(str(error))
+            print("Camera:", error, flush=True)
         self.place()
-
-    def label(self, state):
-        who = (state.get("target") or "crew").capitalize()
-        self.button.set_label(f"Next ▶  ({who})")
-
-    def refresh(self):
-        try:
-            self.label(call("camera_status", {"player": self.player}))
-        except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired):
-            self.button.set_label("Next ▶  (offline)")
-
-    def next(self, _widget):
-        try:
-            state = call("camera_next", {"player": self.player})
-            self.label(state)
-        except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as error:
-            self.button.set_label("Next ▶  (" + str(error)[:24] + ")")
+        return True
 
     def place(self):
-        corner = viewer_corner()
+        try:
+            corner = viewer_corner(session()[1])
+        except ERRORS:
+            corner = None
         if corner:
             self.move(corner[0] - FROM_RIGHT, corner[1] + FROM_TOP)
             if not self.get_visible():
@@ -104,11 +231,17 @@ class Button(Gtk.Window):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--player", default="quartermeat")
+    parser.add_argument("--lock", action="store_true")
     args = parser.parse_args()
+    if args.lock:
+        gate(False)
+        return
     window = Button(args.player)
     window.connect("destroy", Gtk.main_quit)
-    window.show_all()
-    Gtk.main()
+    try:
+        Gtk.main()
+    finally:
+        window.camera.lock()
 
 
 if __name__ == "__main__":

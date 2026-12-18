@@ -23,3 +23,9 @@ Both scripts/pilot.sh world and restart refresh the private client, desktop view
 The monitor checks every ten seconds. It replaces a missing viewer and refreshes a minimized managed viewer on the current workspace. When Kröhnkite expands a sibling tile after the viewer closes, it can retile seven windows plus the viewer. At eight occupied windows it waits. The tiler selects the final cell.
 
 Live checks covered viewer replacement and minimization. The game stayed up throughout. The restart hook and PID changes were tested in isolation. Go tests, shell syntax and 26 Python tests passed separately.
+
+## Player controls · v0.51.0
+
+See [Playing and spectating](camera.md). The viewer now accepts local input while the private x11vnc server gates it. Keep the server's view-only startup, loopback binding, authentication and clipboard restrictions. The controls start locked. After a viewer replacement, use Play again to resume control. The camera service runs its lock command on exit.
+
+The live spectator had no associated character. All three characters belonged to the pilots. Spawn & Play requires an explicit click. No character was created during deployment. Live checks covered the spawn preconditions and pointer blocking, passing and blocking again. The character transitions were tested with mocks.
