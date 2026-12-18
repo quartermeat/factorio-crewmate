@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Switch the private Factorio viewer between spectator and character control."""
+"""Switch between the private spectator viewer and native Factorio."""
 
 import argparse
 import json
@@ -97,13 +97,13 @@ def session():
     if viewer.endswith("/factorio-watch-local.service"):
         for pid in (Path("/sys/fs/cgroup") / viewer.lstrip("/") / "cgroup.procs").read_text().split():
             args = process(pid)
-            if {"-ViewOnly=0", "localhost::5903", str(VIEW / "vncpasswd"),
+            if {"-ViewOnly", "localhost::5903", str(VIEW / "vncpasswd"),
                     "-AcceptClipboard=0", "-SendClipboard=0"}.issubset(args):
                 return client, pid
-    raise RuntimeError("Waiting for interactive viewer")
+    raise RuntimeError("Waiting for spectator viewer")
 
 
-def gate(enabled):
+def lock():
     pid = (VIEW / "vnc.pid").read_text().strip()
     args = process(pid)
     auth = str(VIEW / "Xauthority")
@@ -114,21 +114,33 @@ def gate(enabled):
         return subprocess.check_output(["/usr/bin/x11vnc", "-display", ":3", *options],
                                        env={**os.environ, "XAUTHORITY": auth},
                                        text=True, timeout=3, stderr=subprocess.DEVNULL).strip()
-    remote("-sync", "-R", "noviewonly" if enabled else "viewonly")
-    if remote("-Q", "viewonly") != f"ans=viewonly:{int(not enabled)}":
+    remote("-sync", "-R", "viewonly")
+    if remote("-Q", "viewonly") != "ans=viewonly:1":
         raise RuntimeError("Input switch failed")
+
+
+PLAY = Path.home() / ".local/state/factorio-pilot/bin/factorio-play"
+RETURN = VIEW / "camera-return.json"
+
+
+def native(command):
+    result = subprocess.run([str(PLAY), command], capture_output=True, text=True, timeout=5)
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or f"Native {command} failed")
+    if command == "status":
+        return int(result.stdout.strip())
 
 
 class Camera:
     def __init__(self, player):
         self.player = player
-        self.active = None
+        self.pid = -1
+        self.viewer = None
         self.follow = {"target": "crew"}
-        self.lock()
-
-    def lock(self):
-        self.active = None
-        gate(False)
+        lock()
+        # Keep the target through overlay restarts and manual client exits.
+        if RETURN.exists() and player == "quartermeat":
+            self.follow = json.loads(RETURN.read_text())
 
     def request(self, name, **extra):
         state = call("camera_" + name, {"player": self.player, **extra})
@@ -139,36 +151,72 @@ class Camera:
         return state
 
     def update(self, action=None):
-        try:
-            current = session()
-            if self.active and current != self.active:
-                self.lock()
+        self.pid = native("status")
+        if self.pid == -1:
+            return None
+        if self.pid > 0:
+            self.viewer = None
+            if action == "Spectate":
+                if not self.request("follow", **self.follow)["following"]:
+                    raise RuntimeError("Camera unavailable")
+                native("spectate")
+                self.pid = -1
+            return None
+
+        self.viewer = None
+        # Restore after a verified private reconnect, even without a free desktop cell.
+        if RETURN.exists() and self.player == "quartermeat":
             state = self.request("status")
-            if self.active and state["following"]:
-                self.lock()
-            if action == "Next":
-                if self.active or not state["following"]:
-                    raise RuntimeError("Not spectating")
-                state = self.request("next")
-            elif action == "Spectate":
-                self.lock()
+            if not state["following"]:
                 state = self.request("follow", **self.follow)
-            elif action in ("Play", "Spawn & Play"):
-                if action == "Spawn & Play":
-                    if self.player != "quartermeat" or state["has_original_character"] or state["controller"] != 5:
-                        raise RuntimeError("Refresh player state")
-                    spawn()
-                    state = self.request("status")
-                elif state["following"] and state["has_original_character"]:
-                    state = self.request("stop")
-                if state["following"] or state["controller"] != 1 or current != session():
-                    raise RuntimeError("Character unavailable")
-                gate(True)
-                self.active = current
+                if not state["following"]:
+                    raise RuntimeError("Camera unavailable")
+            RETURN.unlink()
+            self.viewer = session()[1]
             return state
-        except ERRORS:
-            self.lock()
-            raise
+        current = session()
+        self.viewer = current[1]
+        state = self.request("status")
+        if action == "Next":
+            if not state["following"]:
+                raise RuntimeError("Not spectating")
+            return self.request("next")
+        if action not in ("Play", "Spawn & Play"):
+            return state
+        if self.player != "quartermeat":
+            raise RuntimeError("Native player mismatch")
+        if action == "Spawn & Play":
+            if state["has_original_character"] or state["controller"] != 5:
+                raise RuntimeError("Refresh player state")
+        elif state["following"] and not state["has_original_character"]:
+            raise RuntimeError("Character unavailable")
+        pending = RETURN.with_suffix(".tmp")
+        pending.write_text(json.dumps(self.follow))
+        pending.replace(RETURN)
+        if action == "Spawn & Play":
+            spawn()
+            state = self.request("status")
+        elif state["following"]:
+            state = self.request("stop")
+        if state["following"] or state["controller"] != 1 or current != session():
+            raise RuntimeError("Character unavailable")
+        native("play")
+        self.pid = -1
+        return None
+
+
+def native_position(pid, width):
+    """Small top-centre control, only while the native client owns focus."""
+    try:
+        lines = subprocess.check_output(
+            ["xdotool", "getactivewindow", "getwindowpid", "%1", "getwindowgeometry", "--shell", "%1"],
+            text=True, stderr=subprocess.DEVNULL, timeout=1).splitlines()
+        if lines and lines[0] == str(pid):
+            geo = dict(line.split("=", 1) for line in lines[1:])
+            return int(geo["X"]) + (int(geo["WIDTH"]) - width) // 2, int(geo["Y"]) + 4
+    except ERRORS:
+        pass
+    return None
 
 
 def viewer_corner(pid):
@@ -205,7 +253,8 @@ class Button(Gtk.Window):
             button.connect("clicked", self.click)
             row.pack_start(button, True, True, 0)
         self.add(row)
-        GLib.timeout_add_seconds(3, self.refresh)
+        GLib.timeout_add_seconds(2, self.refresh)
+        GLib.timeout_add(250, self.track_native)
         self.refresh()
 
     def click(self, button):
@@ -214,31 +263,51 @@ class Button(Gtk.Window):
     def refresh(self, action=None):
         try:
             state = self.camera.update(action)
-            playing = bool(self.camera.active)
+            playing = self.camera.pid > 0
+            self.next.set_no_show_all(playing)
+            self.next.set_visible(not playing)
+            self.set_size_request(90 if playing else WIDTH, HEIGHT)
+            self.resize(90 if playing else WIDTH, HEIGHT)
+            if state is None:
+                self.toggle.set_label("Spectate" if playing else "Switching…")
+                self.toggle.set_sensitive(playing)
+                self.toggle.set_tooltip_text(None)
+                self.next.set_sensitive(False)
+                self.place()
+                return True
             following = state["following"]
             missing = state["controller"] == 5 and not state["has_original_character"]
             self.next.set_sensitive(following)
             self.next.set_label("Next " + state["target"].capitalize() if following else "Next")
             self.next.set_tooltip_text("Following " + state["target"].capitalize() if following else None)
-            self.toggle.set_label("Spectate" if playing else "Spawn & Play" if missing else "Play")
+            self.toggle.set_label("Spawn & Play" if missing else "Play")
             self.toggle.set_tooltip_text("Create a new character at spawn" if missing else None)
             self.toggle.set_sensitive(True)
         except ERRORS as error:
             self.next.set_label("Failed" if action else "Offline")
             self.next.set_sensitive(False)
-            self.toggle.set_label("Retry")
+            self.toggle.set_label("Spectate" if self.camera.pid > 0 else "Retry")
+            self.toggle.set_sensitive(True)
             self.toggle.set_tooltip_text(str(error))
             print("Camera:", error, flush=True)
         self.place()
         return True
 
+    def track_native(self):
+        if self.camera.pid > 0:
+            self.place()
+        return True
+
     def place(self):
-        try:
-            corner = viewer_corner(session()[1])
-        except ERRORS:
-            corner = None
-        if corner:
-            self.move(corner[0] - FROM_RIGHT, corner[1] + FROM_TOP)
+        position = None
+        if self.camera.pid > 0:
+            position = native_position(self.camera.pid, self.get_size()[0])
+        elif self.camera.viewer:
+            corner = viewer_corner(self.camera.viewer)
+            if corner:
+                position = corner[0] - FROM_RIGHT, corner[1] + FROM_TOP
+        if position:
+            self.move(*position)
             if not self.get_visible():
                 self.show_all()
             if self.get_window():
@@ -254,14 +323,14 @@ def main():
     parser.add_argument("--lock", action="store_true")
     args = parser.parse_args()
     if args.lock:
-        gate(False)
+        lock()
         return
     window = Button(args.player)
     window.connect("destroy", Gtk.main_quit)
     try:
         Gtk.main()
     finally:
-        window.camera.lock()
+        lock()
 
 
 if __name__ == "__main__":

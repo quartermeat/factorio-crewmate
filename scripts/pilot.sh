@@ -34,7 +34,9 @@ rcon_call() { CREWMATE_RCON_PASSWORD=$(cat "$state/rcon-password") "$binary" -rc
 # a fresh one on the existing private display. Skipped quietly when no viewer is installed.
 viewer=${PILOT_VIEWER:-"$HOME/worktrees/factorio-live-view/scripts/factorio-view.py"}
 start_watch() {
-    (cd "$repo/bridge" && go build -o "$pilot/bin/factorio-watch" ./cmd/factorio-watch) || return 1
+    (cd "$repo/bridge" && go build -o "$pilot/bin/" ./cmd/factorio-watch ./cmd/factorio-play) || return 1
+    # Play's stop hook starts the newly built monitor when the player exits.
+    if [[ ${1:-} != restart && $("$pilot/bin/factorio-play" status) != 0 ]]; then return 0; fi
     systemctl --user stop factorio-watch-monitor.service 2>/dev/null || true
     if [[ ${1:-} == restart ]]; then
         systemctl --user stop factorio-watch-local.service 2>/dev/null || true
@@ -133,6 +135,19 @@ pause() {
     done
 }
 
+# Serialize campaign lifecycle changes with Play. Close the lock descriptor
+# in the background bridge so it cannot block Play for the entire campaign.
+if [[ ${1:-} =~ ^(world|restart|watch)$ ]]; then
+    exec 8>"$pilot/play.lock"
+    flock 8
+    if [[ $1 != watch && -x "$pilot/bin/factorio-play" ]]; then
+        mode=$("$pilot/bin/factorio-play" status)
+        if [[ $mode != 0 ]]; then
+            systemctl --user stop factorio-play.service
+        fi
+    fi
+fi
+
 case ${1:-} in
 watch) start_watch ;;
 world)
@@ -152,7 +167,7 @@ world)
         "$binary" serve -chat=false -data "$state/data" -mods "$state/mods" \
         -map-settings "${PILOT_MAP_SETTINGS:-$repo/ops/pilot/map-settings.json}" \
         -rcon "$rcon" -port "$port" -directives "$repo/directives" \
-        -personalities "$repo/personalities" > "$state/bridge.log" 2>&1 &
+        -personalities "$repo/personalities" > "$state/bridge.log" 2>&1 8>&- &
     echo $! > "$pidfile"
     write_shim
     restart_viewer
@@ -170,7 +185,7 @@ restart)
     CREWMATE_RCON_PASSWORD=$(cat "$state/rcon-password") \
         "$binary" serve -chat=false -save "$save" -data "$state/data" -mods "$state/mods" \
         -rcon "$rcon" -port "$port" -directives "$repo/directives" \
-        -personalities "$repo/personalities" > "$state/bridge.log" 2>&1 &
+        -personalities "$repo/personalities" > "$state/bridge.log" 2>&1 8>&- &
     echo $! > "$pidfile"
     write_shim
     restart_viewer

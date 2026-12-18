@@ -1,6 +1,6 @@
 # Space Age campaign · 2026-12-17
 
-Keep the desktop viewer visible whenever the campaign runs. Restart it after every game restart. Use the private display and one free desktop cell. Leave unrelated windows alone.
+Keep the campaign visible. Use the one-cell viewer for Spectate and native fullscreen Factorio for Play. Restart the viewer after a game restart. Leave unrelated windows alone.
 
 ## Current campaign
 
@@ -24,11 +24,11 @@ The monitor checks every ten seconds. It replaces a missing viewer and refreshes
 
 Live checks covered viewer replacement and minimization. The game stayed up throughout. The restart hook and PID changes were tested in isolation. Go tests, shell syntax and 26 Python tests passed separately.
 
-## Player controls · v0.51.0
+## Player controls · v0.52.0
 
-See [Playing and spectating](camera.md). The viewer now accepts local input while the private x11vnc server gates it. Keep the server's view-only startup, loopback binding, authentication and clipboard restrictions. The controls start locked. After a viewer replacement, use Play again to resume control. The camera service runs its lock command on exit.
+See [Playing and spectating](camera.md). Keep the private display view-only with loopback binding, authentication and clipboard restrictions. Only the local fullscreen client accepts gameplay input. Both clients use the same player in turn. Leave the server, the private display stack and the three pilots running during client changes.
 
-The live spectator had no associated character. All three characters belonged to the pilots. Spawn & Play requires an explicit click. No character was created during deployment. Live checks covered the spawn preconditions and pointer blocking, passing and blocking again. The character transitions were tested with mocks.
+The dedicated server runs with `auto_pause=false`. Keep that setting so Crew, Mate and Guard can progress without a human connected. The native client runs under `factorio-play.service`. Check `~/.local/state/factorio-pilot/bin/factorio-play status` for the native PID, 0 for observer mode or -1 during a transition. Its stop hook relaunches the private client and monitor. Inspect `~/.local/state/factorio-view/native/factorio-current.log` for graphics settings and multiplayer join status. Use the overlay to switch modes so the camera follows the selected agent on return.
 
 ## Carl worker entry point
 
@@ -39,3 +39,5 @@ The Crew and Guard pilot controllers pass `-worker` to Carl for each unattended 
 The original Spawn & Play stopped following and moved the spectator to spawn without attaching a character. The corrected command creates a character at a clear location near the Nauvis spawn, checks for hostiles within 48 tiles and explicitly attaches the player. It refuses a second body or a pending respawn. If attachment fails it removes the unused new body and attempts to restore the previous camera.
 
 The live button attached quartermeat at (0, 0) with 250 HP and enabled viewer input. Four characters were present, including the three agents. Use Spectate and Play for subsequent transitions.
+
+The live Play test joined the existing campaign at 3440×1440 on the RTX 3090 Ti using the very-high preset and PipeWire stereo. With zero players connected, the world advanced from tick 41851320 to 41851867 in nine seconds. All three pilot services stayed active. Spectate appeared at the top center. The player took over, so the return path was tested only in automated checks.

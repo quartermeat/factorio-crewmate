@@ -1,13 +1,19 @@
 # Playing and spectating
 
 Use the controls in the top right of the Factorio viewer. **Next** switches
-between Crew, Mate and Guard. **Play** returns you to your own character.
+between Crew, Mate and Guard. **Play** opens Factorio fullscreen on the main
+display and returns you to your own character. The game handles input directly.
 If you have no saved character, **Spawn & Play** creates one near the Nauvis
-spawn point. Click inside Factorio for keyboard control.
+spawn point.
 
-**Spectate** returns to the camera. Park somewhere safe first. Your character
+Use **Spectate** at the top center of the focused game to return to the small,
+view-only camera. Close the map first if you are in remote view.
+Park somewhere safe first. Your character
 stays in the world and can be attacked while you watch. The agents keep playing
-in both modes.
+in both modes. Switching modes reconnects the same player to the running
+server. Allow time for Factorio to load the map. The server keeps running
+even with zero players connected. Closing the native client also starts the
+viewer again.
 
 ## Camera interface
 

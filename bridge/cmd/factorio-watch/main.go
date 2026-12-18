@@ -138,7 +138,7 @@ func launch(root, geometry string, tiled bool) error {
 			filepath.Join(os.Getenv("HOME"), ".local/bin/carl"), "gui", "--")
 	}
 	opts = append(opts, "/usr/bin/vncviewer",
-		"-ViewOnly=0", "-RemoteResize=0", "-AcceptClipboard=0", "-SendClipboard=0", "-geometry", geometry,
+		"-ViewOnly", "-RemoteResize=0", "-AcceptClipboard=0", "-SendClipboard=0", "-geometry", geometry,
 		"-passwd", filepath.Join(root, "vncpasswd"), "localhost::5903")
 	cmd := exec.Command("systemd-run", opts...)
 	cmd.Stderr = os.Stderr
