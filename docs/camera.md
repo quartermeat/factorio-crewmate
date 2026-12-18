@@ -55,3 +55,13 @@ remain live-view acceptance checks.
 ## Following the team
 
 Open the in-game chat history to review what Crew, Mate and Guard are doing. The name identifies the pilot. Look for the plan, step, material or destination, then the outcome. The local server keeps a separate event history in `script-output/crewmate/events.jsonl`.
+
+## Talking to Codex
+
+Type a regular chat message to talk to the in-game Codex EPM. No prefix is needed for a question. The listener sends its replies to your player and keeps them out of the two Carl pilots' prompts. Your own regular chat remains visible to other people on the server.
+
+To leave fullscreen, send this line by itself.
+
+    EPM, exit game
+
+This returns the managed client to the viewer. The server and the three agents keep playing. Use **Spectate** if chat is unavailable. A separately launched Factorio client stays under your control.

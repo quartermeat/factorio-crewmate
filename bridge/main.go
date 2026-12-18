@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-const version = "0.54.1"
+const version = "0.55.0"
 
 var (
 	address       = flag.String("rcon", "127.0.0.1:27015", "address of the game's RCON port")
@@ -91,6 +91,7 @@ func usage() {
   crewmate serve -fresh   generate a new world first, keeping the old one alongside
   crewmate stop           stop the server this bridge started, and nothing else
   crewmate serve -watch mod   the same, restarting on every mod edit
+  crewmate epm-chat       answer owner chat privately through isolated Codex
   crewmate mcp            run as an MCP server on stdio, for Claude Code to drive
   crewmate directive list     what the companion knows how to build
   crewmate directive show <name>   its steps and what it would cost
@@ -148,6 +149,8 @@ func main() {
 		err = serve()
 	case "stop":
 		err = stopServer()
+	case "epm-chat":
+		err = runEPMChat()
 	case "mcp":
 		err = withGame(ServeMCP)
 	case "directive":

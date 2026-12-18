@@ -1,0 +1,10 @@
+[Unit]
+Description=Private Codex EPM replies for Factorio campaign owner
+After=network.target
+
+[Service]
+Type=simple
+UMask=0077
+ExecStart=%h/.local/state/factorio-epm-chat/crewmate epm-chat -rcon 127.0.0.1:27016
+Restart=on-failure
+RestartSec=5s

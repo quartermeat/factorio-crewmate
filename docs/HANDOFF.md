@@ -1,14 +1,22 @@
 # Space Age campaign · 2026-12-17
 
-Jeremy now joins the dedicated server from regular Factorio. On the same PC use Multiplayer → Connect to address → `127.0.0.1:34198`. Leave the player slot free for him. Keep the server and all three pilots running even when nobody is connected. Never stop Jeremy's own Factorio process.
+Start the managed viewer with **Play** ready. One click connects native fullscreen Factorio directly to the dedicated server. Restore the viewer when native play ends and after a server restart. Keep the server and all three pilots running even when nobody is connected. Never stop Jeremy's own Factorio process.
 
-The older managed viewer and fullscreen switch share the same Steam identity. Keep the managed clients off during direct play. The world and restart scripts normally refresh the viewer. When handing back to direct play, verify the restart, then release just the managed client, camera overlay, desktop viewer and viewer monitor. Leave the private display stack available.
+The managed clients share the same Steam identity. If Jeremy wants to connect manually, release just the managed client, camera overlay, desktop viewer and viewer monitor. Leave the private display stack available. On the same PC use Multiplayer → Connect to address → `127.0.0.1:34198`.
 
 ## Current campaign
 
 Jeremy is demonstrating a fresh Space Age opening. The active pilots run from the main checkout. The detached factorio-live checkout supplies the mod to both clients and the server. Keep them on the same version. The older bootstrap in campaign-runtime.md creates a different world.
 
 Mate switched to the Codex run-mate controller after Claude reached its weekly limit. Keep one controller per body. Check the timestamp of actual Mate actions in ~/.local/state/factorio-pilot/actions.jsonl and inspect the latest sessions/mate-*.jsonl for errors if they stop. A running service can be sleeping between failed sessions. Check carl-events.jsonl and guard-events.jsonl for Crew and Guard.
+
+## In-game Codex EPM
+
+The separate `factorio-epm-chat.service` reads fresh owner messages on the campaign RCON connection. It skips backlog after reconnect. The owner can send `EPM, exit game` alone to invoke Spectate while playing through Play. Leave manually launched clients alone.
+
+Ordinary messages go to a separate tool-free Codex session with pilot and research status. Replies use private player chat. The last four exchanges are available locally in `~/.local/state/factorio-epm-chat/latest.json`. Check timestamps before using that record for continuity. Keep it out of the shared agent mailbox.
+
+Build the standalone binary from `bridge` with `go build -o ~/.local/state/factorio-epm-chat/crewmate .` and use the manual user unit in `ops/pilot`. Check `journalctl --user -u factorio-epm-chat.service` for repeated disconnects. The listener can restart independently of the game.
 
 ## Learning the build order
 
@@ -30,7 +38,7 @@ Check the recipes and stock before each move. Supply iron plates to firearm maga
 
 At tick 41727525 Crew delivered 100 iron plates to 1489 through its normal plan interface. The inserter at (-2.5, -16.5) feeds 1482 automatically. Chest 1497 received piercing rounds. Mate counted four spawners and a worm at the oil field. Guard now sees loaded turrets separately from stock. On a missing model decision Crew can feed an existing powered magazine assembler when ammunition runs out and a turret is low.
 
-## Optional managed viewer operations
+## Managed viewer operations
 
 Both scripts/pilot.sh world and restart refresh the private client, desktop viewer and camera control. For the running campaign, scripts/pilot.sh watch starts the transient user monitor without cycling the game. Check systemctl --user status factorio-watch-monitor factorio-watch-local and carl desktop. The private display stack and factorio-live-view helper must already be installed. The monitor watches the private client PID, not the headless server. It cannot repair a failed private display or reconnect a disconnected client on its own.
 
