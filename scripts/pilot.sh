@@ -101,9 +101,14 @@ agent=${PILOT_AGENT:-codex}
 drive() {
     local dir=$1 marker=$2 brief=$3 cont=$4 log=$5 first=0
     if [[ ! -f "$dir/$marker-$agent" ]]; then touch "$dir/$marker-$agent"; first=1; fi
+    local opening
+    opening=$(cat "$repo/docs/nauvis-opening.md")
+    cont+=$'\n\n'"$opening"
     if [[ $agent == claude ]]; then
         local prompt=$cont
         [[ $first -eq 1 ]] && prompt="$(cat "$brief")
+
+$opening
 
 You take over this body from an earlier pilot whose run stopped. Read the journal and mailbox first, then continue. Use \`crew wait 60\` (or \`mate wait 60\`) to pause between polls."
         local resume=(); [[ $first -eq 0 ]] && resume=(--continue)
@@ -113,7 +118,9 @@ You take over this body from an earlier pilot whose run stopped. Read the journa
             "$prompt") > "$log" 2>&1 || true
     elif [[ $first -eq 1 ]]; then
         (cd "$dir" && PATH="$pilot/bin:$PATH" codex exec --json --skip-git-repo-check \
-            -s workspace-write -c sandbox_mode=\"workspace-write\" -c sandbox_workspace_write.network_access=true -c "sandbox_workspace_write.writable_roots=[\"$pilot\"]" "$(cat "$brief")") > "$log" 2>&1 || true
+            -s workspace-write -c sandbox_mode=\"workspace-write\" -c sandbox_workspace_write.network_access=true -c "sandbox_workspace_write.writable_roots=[\"$pilot\"]" "$(cat "$brief")
+
+$opening") > "$log" 2>&1 || true
     else
         (cd "$dir" && PATH="$pilot/bin:$PATH" codex exec resume --last --json --skip-git-repo-check \
             -c sandbox_mode=\"workspace-write\" -c sandbox_workspace_write.network_access=true -c "sandbox_workspace_write.writable_roots=[\"$pilot\"]" "$cont") > "$log" 2>&1 || true

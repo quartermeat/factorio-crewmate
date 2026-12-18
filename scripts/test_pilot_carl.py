@@ -16,6 +16,20 @@ OBS = {"machines":[{"id":20,"name":"lab","x":1,"y":2,"input":{}},
 
 
 class DecisionTests(unittest.TestCase):
+    @patch.object(pilot_carl, "GUARD", False)
+    @patch.object(pilot_carl, "ask_model")
+    def test_opening_reaches_crew_with_live_bottleneck(self, model):
+        observation = {**OBS, "mining": {"drills": 1, "stuck": [
+            {"id": 4, "name": "electric-mining-drill", "x": 2, "y": 3,
+             "status": "waiting_for_space_in_destination"}]}}
+        observation["alerts"] = pilot_carl.mining_alerts(observation)
+        pilot_carl.ask_carl(observation)
+        prompt = model.call_args.args[0]
+        self.assertIn("Follow a full belt downstream", prompt)
+        self.assertIn("every handcrafted intermediate", prompt)
+        self.assertIn(json.dumps(observation, separators=(",", ":")), prompt)
+        self.assertNotIn("assign Mate an output inserter", prompt)
+
     def test_work_chat(self):
         _, plan = pilot_carl.validate(dict(action="transfer", source=30, target=20,
             item="logistic-science-pack", count=2, reason="private"), OBS)

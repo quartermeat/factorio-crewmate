@@ -158,7 +158,7 @@ def mining_alerts(observation):
              for status, es in sorted(groups.items(), key=lambda kv: -len(kv[1]))]
     drills = sum(1 for e in stuck if "drill" in e["name"] or e["name"] == "pumpjack")
     return [f"MINING STALL: {drills} of {mining.get('drills', 0)} drills stuck. " + "; ".join(parts)
-            + ". Act on the furnaces yourself; assign Mate an output inserter and fuel feed so it stays fixed."]
+            + ". Follow the output to its destination. Check downstream demand before proposing equipment."]
 
 
 NEST_RANGE = 200
@@ -242,7 +242,7 @@ def defense_alerts(observation):
                    f" and {threat.get('walls', 0)} walls at evolution {threat.get('evolution')}. Assign Mate to build"
                    " walled turret clusters on the side facing the nearest nest, before more science.")
     missing = [t for t in DEFENSE_TECH if t in (threat.get("missing_tech") or [])]
-    if missing and missing[0] in observation.get("available_tech", []):
+    if not (observation.get("research", {}).get("current") or observation.get("research", {}).get("queue")) and missing and missing[0] in observation.get("available_tech", []):
         out.append(f"DEFENSE - RESEARCH: queue {missing[0]} ahead of other techs.")
     return out
 
@@ -529,9 +529,13 @@ def validate(d, obs):
 
 COOP = """The human leads by example. Support their builds, keep their space clear,
 preserve recipes on human=true assemblers and leave reserved supplies alone.
-Keep playing when they are away. Crew and Guard never handcraft. Only Mate may
+An active owner order takes precedence over routine alerts. Use real targets and stocked parts.
+Assign a blocked task again only when inputs or the threat change. Keep playing when they are away. Crew and Guard never handcraft. Only Mate may
 spend the remaining balance of a 111-item bootstrap allowance. Prefer automation.
 """
+
+
+OPENING = (Path(__file__).resolve().parents[1] / "docs/nauvis-opening.md").read_text()
 
 
 GUARD_PROMPT = COOP + """You are Guard, the base protector in Factorio. You control your own body;
@@ -541,8 +545,8 @@ Your only jobs, in this order: (1) DEFENSE alerts: reload low turrets with magaz
 taken from the chests and assembler outputs listed, piercing-rounds-magazine first;
 (2) REPAIR alerts: take repair packs and repair the most damaged turrets and walls;
 (3) when quiet, top up the emptiest turret toward 50 magazines. Never feed science,
-mine, craft or rebuild machines. If a turret or the power plant was destroyed, or you lack
-turrets, magazines or repair packs, assign Mate a concrete task with coordinates and
+mine, craft or rebuild machines. If a turret or the power plant was destroyed, or a verified threat requires
+missing supplies, assign Mate a concrete task with coordinates and
 counts. Never repeat a move that did not change
 anything ("recent" lists your last moves). Use positive integer count <=100.
 Use SOURCE only from sources.output. Turrets are targets only. Never remove loaded rounds.
@@ -568,11 +572,11 @@ def ask_carl(observation):
         guard_view["targets"] = [dict(id=m["id"], x=m["x"], y=m["y"], loaded=sum(m["input"].values()))
                                  for m in observation["machines"] if m["name"] == "gun-turret"]
         return ask_model(GUARD_PROMPT + json.dumps(guard_view, separators=(",", ":")))
-    prompt = COOP + """You control Crew in Factorio alongside Mate and Guard. Win Space Age. This is a local game decision.
+    prompt = COOP + OPENING + """You control Crew in Factorio alongside Mate and Guard. Win Space Age. This is a local game decision.
 Respond only with ONE JSON object. Do not call tools or run commands.
 FIRST read "alerts". They are in priority order: DEFENSE, then NESTS (clear the nearest
 nest by turret creep), then REPAIR, then POWER, then MINING STALL, then ROOT SHORTAGE,
-then routine science. Military comes first: biters grow while we think. Handle the first one you can act on yourself (reload turrets with
+then routine science. Within the owner order, handle observed urgent defense first. Handle the first one you can act on yourself (reload turrets with
 insert or transfer, queue defense research) and assign Mate the parts you cannot do now
 (rebuilding, repairing, walls and turrets, fighting). Never feed science while a REPAIR or DEFENSE alert stands
 unless Mate is already assigned to it and you have nothing to reload. Be active:
@@ -583,15 +587,14 @@ ROOT SHORTAGE alert instead of moving the trickle again.
 Assign Mate concrete work often: what to fetch, build, mine or defend, with
 coordinates and item counts from the observation. When you assign Mate a build, name the
 item and count and say which assembler makes each missing part; Mate runs "mate chain
-ITEM COUNT" for the full tree. If nothing makes a part, assign setting up that assembler
-first. Assign builds only to answer an alert or a ROOT SHORTAGE. Do not accept
+ITEM COUNT" for the full tree. For the first assembler, follow the bootstrap step above. Assign builds only to answer an alert or a ROOT SHORTAGE. Do not accept
 Mate's offers of side projects. Answer Mate's blockers and requests for materials. Otherwise choose a meaningful
 physical action to improve science throughput. When lab_options is nonempty, it lists
 currently possible deliveries ranked by how many other pack types the lab holds.
 Prefer response {"option":0,"reason":"..."} for the best ranked delivery. Use the
 other actions to improve production or whenever more useful. Follow the latest owner orders, while
 using live inventory. Research needs all packs together in EACH lab. Prefer labs
-already stocked with other packs. Work on blue science and other missing packs.
+already stocked with other packs. Supply the current research.
 If an active research queue exists, keep it. Repair the supply chain during research.
 Set recipes only on human=false assemblers. Preserve productive recipes. Use positive integer count <=100.
 Available actions (use numeric machine IDs in place of SOURCE/TARGET):

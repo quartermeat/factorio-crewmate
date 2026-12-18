@@ -1,5 +1,7 @@
 # Pilot brief: you control Crew in Factorio
 
+Read the [Nauvis opening](nauvis-opening.md) at startup and when production stalls. Use its stage checks alongside the current owner order.
+
 ## Local Carl pilot (existing world)
 
 `scripts/pilot.sh run-carl` runs the installed Carl Ollama harness against the

@@ -119,3 +119,7 @@ Play and Spectate keep Alt-mode enabled. To photograph the factory without movin
     ~/.local/state/factorio-pilot/bin/crew call screenshot '{"overview":true}'
 
 Open `script-output/crewmate/production.png` under the rendering client's write-data directory (managed viewer: `~/.local/state/factorio-view/client`; Play: `~/.local/state/factorio-view/native`). A connected graphical client renders the PNG. The 4096×2160 view fits production buildings on Crew's current surface. For widely separated outposts, request a closer screenshot with position, zoom and resolution. Alt icons identify recipes; machine status or measured production confirms activity.
+
+## Local pilot guidance
+
+Crew receives the Nauvis opening in each decision prompt. Guard receives role-specific guidance on verified threats and pending supply requests. Mate reads the same opening through its pilot brief. Report a measured bottleneck and the available inputs before assigning more work.
