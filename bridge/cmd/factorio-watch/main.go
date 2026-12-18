@@ -30,7 +30,7 @@ type desktop struct {
 }
 
 func (d desktop) geometry() string {
-	if !d.Available || d.Display != ":0" {
+	if !d.Available || d.Display != ":0" || len(d.Windows) >= 8 {
 		return ""
 	}
 	for _, cell := range d.Cells {
@@ -96,35 +96,29 @@ func visible(d desktop, pid string) bool {
 	return false
 }
 
-// Kröhnkite's binary tree expands a sibling into the vacated tile. Carl
-// then sees zero free cells. Require exactly one expanded pair and six
-// singletons, with all eight cells covered once, before relying on retiling.
+// With Kröhnkite active, several existing windows may expand to cover
+// the grid. A free window slot can still be tiled by the window manager.
 func (d desktop) expanded() string {
-	if len(d.Cells) != 8 || len(d.Windows) != 7 || len(d.Free) != 0 {
+	if len(d.Cells) != 8 || len(d.Windows) == 0 || len(d.Windows) >= 8 || len(d.Free) != 0 {
 		return ""
 	}
 	var used [8]bool
-	pair := -1
+	candidate := -1
 	for _, w := range d.Windows {
-		switch len(w.Cells) {
-		case 1:
-		case 2:
-			a, b := w.Cells[0], w.Cells[1]
-			if pair != -1 || !(b-a == 4 || b-a == 1 && a/4 == b/4) {
-				return ""
-			}
-			pair = a
-		default:
-			return ""
+		if len(w.Cells) > 1 && candidate < 0 {
+			candidate = w.Cells[0]
 		}
 		for _, i := range w.Cells {
-			if i < 0 || i >= 8 || used[i] {
+			if i < 0 || i >= len(used) {
 				return ""
 			}
 			used[i] = true
 		}
 	}
-	d.Free = []int{pair}
+	if candidate < 0 || slices.Contains(used[:], false) {
+		return ""
+	}
+	d.Free = []int{candidate}
 	return d.geometry()
 }
 
@@ -154,10 +148,10 @@ func reconcile(root string, d desktop, pid string, open func(string, string, boo
 	}
 	g := d.geometry()
 	tiled := false
-	if g == "" && d.expanded() != "" {
+	if candidate := d.expanded(); g == "" && candidate != "" {
 		out, err := exec.Command("qdbus6", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting.isScriptLoaded", "krohnkite").Output()
 		if err == nil && strings.TrimSpace(string(out)) == "true" {
-			g = d.expanded()
+			g = candidate
 			tiled = true
 		}
 	}

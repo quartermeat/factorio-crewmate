@@ -50,7 +50,7 @@ At tick 41727525 Crew delivered 100 iron plates to 1489 through its normal plan 
 
 Both scripts/pilot.sh world and restart refresh the private client, desktop viewer and camera control. For the running campaign, scripts/pilot.sh watch starts the transient user monitor without cycling the game. Check systemctl --user status factorio-watch-monitor factorio-watch-local and carl desktop. The private display stack and factorio-live-view helper must already be installed. The monitor watches the private client PID, not the headless server. It cannot repair a failed private display or reconnect a disconnected client on its own.
 
-The monitor checks every ten seconds. It replaces a missing viewer and refreshes a minimized managed viewer on the current workspace. When Kröhnkite expands a sibling tile after the viewer closes, it can retile seven windows plus the viewer. At eight occupied windows it waits. The tiler selects the final cell.
+The monitor checks every ten seconds. It replaces a missing viewer and refreshes a minimized managed viewer on the current workspace. When Kröhnkite expands existing tiles to cover all eight cells, it can place the viewer while fewer than eight ordinary windows are open. At eight occupied windows it waits. The tiler selects the final cell.
 
 Live checks covered viewer replacement and minimization. The game stayed up throughout. The restart hook and PID changes were tested in isolation. Go tests, shell syntax and 26 Python tests passed separately.
 

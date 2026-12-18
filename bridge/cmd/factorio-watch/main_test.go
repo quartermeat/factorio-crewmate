@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -85,6 +86,31 @@ func TestAutoTiling(t *testing.T) {
 	d.Windows[0].Cells = []int{0, 1}
 	if d.expanded() != "858x696+0+0" {
 		t.Fatal("missing expanded pair")
+	}
+	// Six windows, including two double-width tiles, fill every geometry cell.
+	d.Windows[1].Cells = []int{2, 3}
+	d.Windows = append(d.Windows[:2], d.Windows[3:]...)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "qdbus6"), []byte("#!/bin/sh\necho true\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	calls := 0
+	open := func(_, geometry string, tiled bool) error {
+		calls++
+		if geometry != "858x696+0+0" || !tiled {
+			t.Fatal(geometry, tiled)
+		}
+		return nil
+	}
+	reconcile("", d, "", open)
+	reconcile("", d, "123", open)
+	full := d
+	full.Windows = append(slices.Clone(d.Windows), d.Windows[0], d.Windows[1])
+	full.Free = []int{0}
+	reconcile("", full, "", open)
+	if calls != 1 {
+		t.Fatal("expected one new viewer", calls)
 	}
 	d.Windows[0].Cells = []int{0, 2}
 	if d.expanded() != "" {
