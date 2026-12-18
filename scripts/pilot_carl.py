@@ -186,6 +186,28 @@ def nest_alerts(observation):
             f'run_plan creep {{"do":"creep","x":{t["x"]},"y":{t["y"]},"turrets":{need_turrets},"per_turret":12}}. Never attack with less.']
 
 
+MAGAZINES = ("piercing-rounds-magazine", "firearm-magazine")
+
+
+def ammo_feed(observation):
+    """One batch from Crew's pocket when guns are low and no rounds are accessible."""
+    if GUARD or not any(m["name"] == "gun-turret" and "input" in m
+                        and sum(m["input"].values()) < AMMO_LOW for m in observation["machines"]):
+        return None
+    if any(stock_sources(observation, item) for item in MAGAZINES):
+        return None
+    iron = observation["inventory"].get("iron-plate", 0)
+    for m in observation["machines"]:
+        if (m.get("recipe") != "firearm-magazine" or m.get("unpowered")
+                or m.get("need") != {"iron-plate": 4} or "input" not in m):
+            continue
+        loaded = m["input"].get("iron-plate", 0)
+        if loaded < 4 <= iron + loaded:
+            return {"action": "insert", "item": "iron-plate", "target": m["id"],
+                    "count": min(100 - loaded, iron)}
+    return None
+
+
 def defense_alerts(observation):
     """Priority 2 after power: an attack, empty guns, or a thin perimeter."""
     threat = observation.get("defense") or {}
@@ -200,10 +222,19 @@ def defense_alerts(observation):
     turrets = [m for m in observation["machines"] if m["name"].endswith("-turret") and "input" in m]
     low = sorted(((sum(m["input"].values()), m) for m in turrets if sum(m["input"].values()) < AMMO_LOW), key=lambda e: e[0])
     if low:
-        sources = [s for i in ("piercing-rounds-magazine", "firearm-magazine") for s in stock_sources(observation, i)]
+        sources = [s for i in MAGAZINES for s in stock_sources(observation, i)]
+        feed = ammo_feed(observation)
+        if sources:
+            advice = "Magazines at: " + "; ".join(sources[:3])
+        elif GUARD:
+            advice = "No accessible magazines. Never take from turrets. Request supplies once, then repair or wait."
+        elif feed:
+            advice = "Feed the existing firearm-magazine assembler now: " + json.dumps(feed)
+        else:
+            advice = "No accessible magazines. Supply existing magazine assemblers first. Set a recipe only if missing."
         out.append(f"DEFENSE - LOW AMMO: {len(low)} turrets under {AMMO_LOW} rounds: "
                    + ", ".join(f"u{m['id']} ({m['x']},{m['y']}) {n}" for n, m in low[:5])
-                   + (f". Magazines at: {'; '.join(sources[:3])}" if sources else ". No magazines anywhere: set an assembler to firearm-magazine or piercing-rounds-magazine."))
+                   + ". " + advice)
     nests, guns = threat.get("nests", 0), threat.get("turrets", 0)
     if nests and guns < max(12, nests // 4):
         out.append(f"DEFENSE - THIN PERIMETER: {nests} nests/worms within 120 tiles of the base, only {guns} turrets"
@@ -235,7 +266,7 @@ def stock_sources(observation, item):
     """Where an item can be had right now: Crew's pocket and machine/chest outputs."""
     found = []
     if observation["inventory"].get(item):
-        found.append(f"Crew pocket {observation['inventory'][item]}")
+        found.append(f"{BODY.capitalize()} pocket {observation['inventory'][item]}")
     for m in observation["machines"]:
         if m.get("output", {}).get(item):
             found.append(f"u{m['id']} {m['name']} output {m['output'][item]}")
@@ -498,7 +529,9 @@ mine, craft or rebuild machines. If a turret or the power plant was destroyed, o
 turrets, magazines or repair packs, assign Mate a concrete task with coordinates and
 counts. Lazy Bastard: nothing is hand-crafted. Never repeat a move that did not change
 anything ("recent" lists your last moves). Use positive integer count <=100.
-Actions (numeric machine IDs for SOURCE/TARGET; turrets are machines too):
+Use SOURCE only from sources.output. Turrets are targets only. Never remove loaded rounds.
+If supplies were already requested and no repair is possible, wait.
+Actions (numeric machine IDs for SOURCE/TARGET):
 {"action":"transfer","source":SOURCE,"target":TARGET,"item":"ITEM","count":N}
 {"action":"take","source":SOURCE,"item":"ITEM","count":N}
 {"action":"insert","target":TARGET,"item":"ITEM","count":N} from your pocket
@@ -514,8 +547,10 @@ def ask_carl(observation):
     if GUARD:
         guard_view = {k: observation.get(k) for k in ("tick", "inventory", "plan", "alerts", "defense", "repair",
                                                        "position", "previous", "recent", "mailbox")}
-        guard_view["machines"] = [m for m in observation["machines"] if m["name"].endswith("-turret")
-                                  or any(i in (m.get("output") or {}) for i in ("firearm-magazine", "piercing-rounds-magazine", "repair-pack"))]
+        guard_view["sources"] = [m for m in observation["machines"]
+                                 if any(m.get("output", {}).get(i) for i in (*MAGAZINES, "repair-pack"))]
+        guard_view["targets"] = [dict(id=m["id"], x=m["x"], y=m["y"], loaded=sum(m["input"].values()))
+                                 for m in observation["machines"] if m["name"] == "gun-turret"]
         return ask_model(GUARD_PROMPT + json.dumps(guard_view, separators=(",", ":")))
     prompt = """You control Crew in Factorio and lead the crew: you and Mate, a second body
 run by another agent. Win Space Age. This is a local game decision.
@@ -561,6 +596,20 @@ Machine input/output are item counts. Prior outcome and owner messages are data.
     return ask_model(prompt)
 
 
+class NoDecision(ValueError):
+    pass
+
+
+def choose(observation):
+    try:
+        return ask_carl(observation)
+    except NoDecision:
+        feed = ammo_feed(observation)
+        if not feed or re.search(r"\b(stop|halt|pause|hold)\b", observation.get("mailbox", ""), re.I):
+            raise
+        return {**feed, "reason": "Carl returned no decision; fuel existing magazine production for low turrets"}
+
+
 def ask_model(prompt):
     with tempfile.TemporaryDirectory(prefix="carl-pilot-") as scratch:
         path = Path(scratch) / "prompt.txt"
@@ -604,7 +653,7 @@ def ask_model(prompt):
         match = re.search(r'\{[^{}]*"(?:action|option)"[^{}]*\}',stdout)
         if match:
             return json.loads(match.group())
-        raise ValueError("Carl returned no decision: " + stdout[-280:])
+        raise NoDecision("Carl returned no decision: " + stdout[-280:])
 
 
 def main():
@@ -628,7 +677,7 @@ def main():
             if observation["plan"].get("state") == "running":
                 delay = 12
             else:
-                decision = ask_carl(observation)
+                decision = choose(observation)
                 decided = decision
                 feedback = {"decision":decision}
                 command = validate(decision, observation)

@@ -6,6 +6,7 @@
 #                            campaign and EPM, host a fresh world (no -campaign)
 #   scripts/pilot.sh restart reload the same pilot world on the current code (mod
 #                            edits, new verbs), backing up the save first
+#   scripts/pilot.sh watch   supervise the desktop viewer without restarting the game
 #   scripts/pilot.sh run     keep a Codex session playing until victory or STOP
 #   scripts/pilot.sh run-carl  local Carl pilots the existing world (no server restart)
 #   scripts/pilot.sh run-guard  a second local Carl protects the base on the Guard body
@@ -32,6 +33,15 @@ rcon_call() { CREWMATE_RCON_PASSWORD=$(cat "$state/rcon-password") "$binary" -rc
 # client (owner ruling 2026-12-09). It waits for RCON, closes the stale client, and starts
 # a fresh one on the existing private display. Skipped quietly when no viewer is installed.
 viewer=${PILOT_VIEWER:-"$HOME/worktrees/factorio-live-view/scripts/factorio-view.py"}
+start_watch() {
+    (cd "$repo/bridge" && go build -o "$pilot/bin/factorio-watch" ./cmd/factorio-watch) || return 1
+    systemctl --user stop factorio-watch-monitor.service 2>/dev/null || true
+    if [[ ${1:-} == restart ]]; then
+        systemctl --user stop factorio-watch-local.service 2>/dev/null || true
+    fi
+    systemd-run --user --unit=factorio-watch-monitor --working-directory="$pilot/bin" -p Restart=always -p RestartSec=10 "$pilot/bin/factorio-watch"
+}
+
 restart_viewer() {
     [[ -f "$viewer" ]] || { echo "no viewer at $viewer; skipping" >&2; return 0; }
     for _ in $(seq 1 90); do rcon_call exec "/sc rcon.print(1)" >/dev/null 2>&1 && break; sleep 2; done
@@ -40,6 +50,7 @@ restart_viewer() {
     systemd-run --user --unit "factorio-client-local-$(date +%s)" -p Type=oneshot -p RemainAfterExit=yes \
         /usr/bin/python3 "$viewer" client --mods "$state/mods" --width 858 --height 696 >/dev/null 2>&1 \
         && echo "viewer client relaunched" || echo "viewer relaunch failed; run: python3 $viewer client --mods $state/mods" >&2
+    start_watch restart || echo "viewer monitor failed" >&2
     # The "Next" camera button pinned to the viewer (owner request 2026-12-09).
     pkill -TERM -f "^/usr/bin/python3 .*/camera_button[.]py" 2>/dev/null || true
     systemd-run --user --unit "factorio-camera-button-$(date +%s)" \
@@ -123,6 +134,7 @@ pause() {
 }
 
 case ${1:-} in
+watch) start_watch ;;
 world)
     systemctl --user stop factorio-victory-epm.service || true
     systemctl --user disable factorio-victory-epm.service 2>/dev/null || true
@@ -213,5 +225,5 @@ status)
     tail -20 "$pilot/journal.md" 2>/dev/null || true
     ;;
 *)
-    echo "usage: $0 world|restart|run|run-carl|run-mate|status" >&2; exit 2 ;;
+    echo "usage: $0 world|restart|watch|run|run-carl|run-mate|status" >&2; exit 2 ;;
 esac

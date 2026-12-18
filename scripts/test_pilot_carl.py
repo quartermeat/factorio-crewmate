@@ -1,3 +1,5 @@
+import json
+from unittest.mock import patch
 import fcntl
 import os
 from pathlib import Path
@@ -219,3 +221,45 @@ class GuardRoleTest(unittest.TestCase):
         self.assertEqual(plan["steps"], [{"do": "repair", "x": 1, "y": 2, "radius": 8}])
         kind, plan = pilot_carl.validate({"action": "place", "item": "gun-turret", "x": 3, "y": 3}, self.obs)
         self.assertEqual(plan["steps"][0]["entity"], "gun-turret")
+
+
+class AmmoTests(unittest.TestCase):
+    def setUp(self):
+        self.gun = dict(id=1, x=1, y=1, name="gun-turret", input={"firearm-magazine": 3})
+        self.factory = dict(id=2, x=4, y=4, name="assembling-machine-1", recipe="firearm-magazine",
+                            need={"iron-plate": 4}, input={}, output={})
+        self.obs = dict(machines=[self.gun, self.factory], inventory={"iron-plate": 2450},
+                        defense={"turrets": 1})
+
+    @patch.object(pilot_carl, "ask_model", side_effect=pilot_carl.NoDecision)
+    def test_missing_decision_feeds_existing_assembler(self, model):
+        self.assertIn("Feed the existing", pilot_carl.defense_alerts(self.obs)[0])
+        decision = pilot_carl.choose(self.obs)
+        self.assertEqual(pilot_carl.validate(decision, self.obs)[1]["steps"], [
+            {"do": "insert", "into": "assembling-machine-1", "x": 4, "y": 4,
+             "item": "iron-plate", "count": 100}])
+        self.obs["mailbox"] = "Hold position"
+        with self.assertRaises(pilot_carl.NoDecision):
+            pilot_carl.choose(self.obs)
+
+    def test_no_unnecessary_or_impossible_feed(self):
+        for changes in [dict(unpowered=True), dict(input={"iron-plate": 4}),
+                        dict(output={"firearm-magazine": 1}), dict(recipe="piercing-rounds-magazine")]:
+            obs = {**self.obs, "machines": [self.gun, {**self.factory, **changes}]}
+            self.assertIsNone(pilot_carl.ammo_feed(obs))
+        self.obs["inventory"]["iron-plate"] = 3
+        self.assertIsNone(pilot_carl.ammo_feed(self.obs))
+        self.factory["input"]["iron-plate"] = 1
+        self.assertEqual(pilot_carl.ammo_feed(self.obs)["count"], 3)
+        self.gun["input"]["firearm-magazine"] = 20
+        self.assertIsNone(pilot_carl.ammo_feed(self.obs))
+
+    @patch.object(pilot_carl, "GUARD", True)
+    @patch.object(pilot_carl, "ask_model", side_effect=pilot_carl.NoDecision)
+    def test_guard_has_no_turret_source_or_feed(self, model):
+        with self.assertRaises(pilot_carl.NoDecision):
+            pilot_carl.choose(self.obs)
+        view = json.loads(model.call_args.args[0].removeprefix(pilot_carl.GUARD_PROMPT))
+        self.assertEqual(view["sources"], [])
+        self.assertEqual(view["targets"][0]["loaded"], 3)
+        self.assertIn("Never take from turrets", pilot_carl.defense_alerts(self.obs)[0])
