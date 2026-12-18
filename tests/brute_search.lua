@@ -45,6 +45,14 @@ plan.state="done"; plan.log={{outcome="verified",detail="assembler finished 4 cr
 local history=brute.status().history
 assert(history[#history].success and history[#history].detail=="assembler finished 4 crafts")
 
+-- The previous recipe in a 2.1 furnace carries the prototype plus quality.
+body.force={recipes={["iron-plate"]={ingredients={{name="iron-ore",type="item",amount=1}}}}}
+machines={{name="stone-furnace",type="furnace",unit_number=12,position={x=1,y=2},
+  get_recipe=function() end, previous_recipe={name={name="iron-plate"}},
+  get_inventory=function() return inventory end, can_insert=function() return true end}}
+tick(); assert(plan.steps[#plan.steps].item=="iron-ore")
+brute.stop(); brute.start()
+
 -- A world-query failure pauses this controller; the server tick returns.
 local logged
 log=function(message) logged=message end

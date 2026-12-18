@@ -7,6 +7,7 @@ The `mate` wrapper runs this after every command, on stderr, so urgent orders ar
 one command instead of at Mate's next milestone.
 """
 from pathlib import Path
+import pilot_inbox
 import re
 import sys
 
@@ -21,6 +22,26 @@ def unseen(text, offset):
 
 def main():
     pilot = Path(sys.argv[1])
+    addressed = pilot_inbox.pending(pilot, "mate")
+    if sys.argv[2:3] == ["--reply"]:
+        if len(sys.argv) < 5:
+            return 2
+        for _, path, _ in addressed:
+            if path.stem == sys.argv[3] and path.with_suffix(".claimed").exists():
+                pilot_inbox.answer(path, " ".join(sys.argv[4:]))
+                return 0
+        return 1
+    if "--peek" in sys.argv:
+        if any(not path.with_suffix(".claimed").exists() for _, path, _ in addressed):
+            return 0
+    else:
+        for _, path, message in addressed:
+            if pilot_inbox.claim(path):
+                task = pilot_inbox.mate_instruction(message)
+                if task:
+                    print(f"Private owner game request: {task} Reply in game using mate reply {path.stem} 'your answer'.")
+                else:
+                    pilot_inbox.answer(path, "Ask me about iron, science, power, inventory or my current task. Try: check iron production.")
     mailbox, seen = pilot / "mailbox.md", pilot / "mate.orders-seen"
     if not mailbox.exists():
         return 1

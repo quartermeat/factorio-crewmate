@@ -79,3 +79,14 @@ Watch for a private ticket acknowledgement. You can keep playing or leave while 
 Each task runs in a separate copy of the Factorio project. Codex can investigate, prepare changes and run tests there. Changes need EPM review before they reach the live game. A task does not reopen the desktop conversation. Keep sensitive details out of team chat.
 
 Click the tiled viewer to focus it. Use the mouse wheel to zoom and hold WASD to pan. Panning leaves the follow target. Click **Next** to follow the next avatar at your current zoom.
+
+### Addressing the bots
+
+In managed Play, type the recipient's name followed by a comma or colon in ordinary game chat. The typed line is visible in multiplayer chat. The bridge sends the selected pilot's answer privately to you.
+
+- `Crew, status` reads Crew's live character state. Status works for all four bots.
+- `Guard, which defenses need supplies?` sends a question to Guard's pilot.
+- `Mate, check iron production` sends an inspection order to Mate.
+- `Brute, start`, `Brute, pause`, and `Brute, status` control the trial loop.
+
+A queued acknowledgement means the addressed pilot has a message waiting. A subsequent named reply comes from that pilot. Unanswered requests expire after 30 minutes. Use `/epm` to address your linked coordinator.

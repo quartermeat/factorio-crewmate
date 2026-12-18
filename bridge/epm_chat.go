@@ -23,6 +23,7 @@ type epmLine struct {
 	Who       *string
 	Message   string
 	Direct    bool
+	Bot       string
 }
 type epmFeed struct {
 	Sequence, Tick uint64
@@ -34,6 +35,7 @@ type epmExchange struct {
 	Reply string
 }
 type epmSession struct {
+	botDir  string
 	link    *epmLink
 	jobs    *epmQueue
 	game    *Game
@@ -72,7 +74,7 @@ func runEPMChat() error {
 		}
 		client, err := Dial(*address, strings.TrimSpace(string(pass)), 3*time.Second)
 		if err == nil {
-			s := epmSession{link: link, jobs: jobs, game: &Game{client: client}, dir: dir, play: epmPlay}
+			s := epmSession{botDir: botDirectory(), link: link, jobs: jobs, game: &Game{client: client}, dir: dir, play: epmPlay}
 			log.Print("EPM connected, skipping backlog")
 			for s.step() == nil {
 				time.Sleep(700 * time.Millisecond)
@@ -213,6 +215,11 @@ func (s *epmSession) step() error {
 			return err
 		}
 	}
+	if s.botDir != "" && pid > 0 {
+		if err := s.botReplies(); err != nil {
+			return err
+		}
+	}
 	verified := make(map[string]bool)
 	for _, line := range f.Heard {
 		if line.Seq <= prev.Sequence || line.Seq > f.Sequence || line.Tick < prev.Tick || line.Tick > f.Tick || f.Tick-line.Tick > 300 || line.Who == nil {
@@ -222,6 +229,14 @@ func (s *epmSession) step() error {
 		who := *line.Who
 		msg := strings.TrimSpace(line.Message)
 		if (who != "" && who != "quartermeat") || msg == "" || (!line.Direct && strings.HasPrefix(msg, "/")) {
+			continue
+		}
+		if line.Bot != "" {
+			if pid > 0 && !line.Direct {
+				if err := s.botCommand(who, line.Bot, msg); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		if !line.Direct && epmExit.MatchString(msg) {

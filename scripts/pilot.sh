@@ -69,6 +69,7 @@ set -o pipefail
 # "BODY wait N": pause N seconds (max 300) between polls while plans run in game time.
 # Mate also sees new EPM orders after each command, and they cut a wait short.
 orders() { [[ $body == mate ]] && python3 "$repo/scripts/pilot_orders.py" "$pilot" "\$@" >&2; }
+if [[ $body == mate && \${1:-} == reply ]]; then shift; exec python3 "$repo/scripts/pilot_orders.py" "$pilot" --reply "\$@"; fi
 if [[ \${1:-} == wait ]]; then
   for (( left = \${2:-60} > 300 ? 300 : \${2:-60}; left > 0; left -= 5 )); do
     orders --peek && break

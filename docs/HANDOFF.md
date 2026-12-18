@@ -129,3 +129,7 @@ Crew receives the Nauvis opening in each decision prompt. Guard receives role-sp
 Run `crewmate call brute_start` to summon Brute and start its independent search. Use `crewmate call brute_status` for the trial state and `crewmate call brute_stop` to pause. Commands work with the default body selected. Use `crewmate -body brute call status` to inspect the fourth character or cycle to Brute in Spectate.
 
 Click the tiled viewer to focus it. Use the mouse wheel to zoom and hold WASD to pan. Panning leaves the follow target. Click **Next** to follow the next avatar at your current zoom.
+
+## Addressed game chat
+
+The managed Play listener routes owner chat by avatar name. See [Addressing the bots](camera.md#addressing-the-bots). Crew, Mate and Guard each receive requests in their own pilot inbox. Brute accepts start, pause and status directly. The listener delivers pilot replies privately while the owner is in Play.

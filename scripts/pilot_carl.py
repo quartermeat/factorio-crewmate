@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import pilot_inbox
 import tempfile
 import time
 
@@ -689,6 +690,38 @@ def notify(activity, task=""):
     return True
 
 
+def addressed_turn(observation):
+    messages = pilot_inbox.pending(PILOT, BODY)
+    if not messages:
+        return False
+    _, path, text = messages[0]
+    if not pilot_inbox.claim(path):
+        pilot_inbox.answer(path, "Delivery was interrupted. Check my status before repeating an order.")
+        return True
+    try:
+        prompt = (COOP + ("Your role is base defense and repair." if GUARD else "Your role is factory production.")
+                  + " Address the private owner game message. For conversation or questions return JSON "
+                  + '{"action":"wait","reply":"your direct answer"}. For an explicit game order choose '
+                  + "one ordinary validated action from take, insert, transfer, repair, queue, recipe, place, wait "
+                  + "with its usual parameters or a lab option index. Never delegate. Use only game state. "
+                  + 'Include a brief reply. ' + json.dumps({"owner_message":text, "observation":observation}))
+        decision = ask_model(prompt)
+        if decision.get("action") == "assign":
+            raise ValueError("Please address Mate directly for that order.")
+        command = validate(decision, observation)
+        if command and observation["plan"].get("state") == "running":
+            reply = "My current plan is running. Ask again when it finishes."
+        elif command and not stop():
+            result = call(*command)
+            reply = "Submitted " + command[0] + ". " + str(result)[:200]
+        else:
+            reply = str(decision.get("reply") or decision.get("reason") or "Standing by.")
+    except (ValueError, RuntimeError, OSError, TypeError, KeyError, subprocess.TimeoutExpired):
+        reply = "I couldn't carry out that request using my current game actions."
+    pilot_inbox.answer(path, reply)
+    return True
+
+
 def main():
     PILOT.mkdir(parents=True, exist_ok=True)
     if not BRIDGE.is_file() or not (STATE / "rcon-password").is_file() or not CARL.is_file():
@@ -708,7 +741,9 @@ def main():
             observation["previous"] = feedback
             observation["recent"] = history
             observation["lab_options"] = [] if GUARD else lab_options(observation)
-            if observation["plan"].get("state") == "running":
+            if addressed_turn(observation):
+                delay = PAUSE
+            elif observation["plan"].get("state") == "running":
                 waiting = False
                 delay = 12
             else:

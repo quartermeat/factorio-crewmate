@@ -132,7 +132,9 @@ local function choices(body, s)
     elseif m.type == "assembling-machine" or m.type == "furnace" then
       local recipe = m.get_recipe()
       if not recipe and m.type == "furnace" and m.previous_recipe then
-        recipe = body.force.recipes[m.previous_recipe.name]
+        -- Factorio 2.1 stores a recipe prototype in the quality pair.
+        local previous = m.previous_recipe.name
+        recipe = body.force.recipes[type(previous) == "string" and previous or previous.name]
       end
       if recipe then
         for _,ingredient in pairs(recipe.ingredients) do

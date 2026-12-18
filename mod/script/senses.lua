@@ -3,6 +3,7 @@
 
 local Body = require("script.body")
 
+local Owner = require("script.owner")
 local Senses = {}
 
 local CHAT_HISTORY = 50
@@ -297,8 +298,27 @@ function Senses.screenshot(options)
   return {rendered_by = player.name, position = position, path = "script-output/" .. path}
 end
 
+local function addressed(player, message, direct, bot)
+  local state = crew()
+  state.chat_sequence = (state.chat_sequence or 0) + 1
+  state.epm_private = state.epm_private or {}
+  table.insert(state.epm_private, {seq = state.chat_sequence, tick = game.tick, who = player.name,
+    direct = direct, bot = bot, message = message})
+  while #state.epm_private > CHAT_HISTORY do table.remove(state.epm_private, 1) end
+end
+
 script.on_event(defines.events.on_console_chat, function(event)
   local player = event.player_index and game.get_player(event.player_index)
+  local name, text = event.message:match("^%s*(%a+)%s*[,:]%s*(.-)%s*$")
+  local bot = name and name:lower()
+  if bot == "crew" or bot == "mate" or bot == "guard" or bot == "brute" then
+    if player and Owner.matches(player) then
+      if not (Senses.chat_hook and Senses.chat_hook(player, event.message)) then
+        addressed(player, text, false, bot)
+      end
+    end
+    return
+  end
   -- Keep hear's server-message behavior; only actual player chat reaches the
   -- local model. game.print (Crew's own voice) has no player.
   local entry = Senses.remember_chat(player and player.name or "server", event.message, player ~= nil)
@@ -317,12 +337,7 @@ commands.add_command("epm", "Privately address the linked coordinator.", functio
     player.print("Usage: /epm <message>")
     return
   end
-  local state = crew()
-  state.chat_sequence = (state.chat_sequence or 0) + 1
-  state.epm_private = state.epm_private or {}
-  table.insert(state.epm_private, {seq = state.chat_sequence, tick = game.tick, who = player.name,
-    direct = true, message = command.parameter})
-  while #state.epm_private > CHAT_HISTORY do table.remove(state.epm_private, 1) end
+  addressed(player, command.parameter, true)
 end)
 
 return Senses
