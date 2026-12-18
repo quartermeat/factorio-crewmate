@@ -1,5 +1,6 @@
 -- A read-only view of Crew for a dedicated connected player. The player's
 -- original character is retained in storage and reattached on camera_stop.
+local Owner = require("script.owner")
 local Body = require("script.body")
 local Camera = {}
 
@@ -14,7 +15,7 @@ end
 
 local function camera_state(player, entry)
   return {
-    player = player.name,
+    player = player.name ~= "" and player.name or Owner.name,
     following = entry and entry.following or false,
     connected = player.connected,
     controller = player.connected and player.controller_type or nil,
@@ -58,7 +59,7 @@ end
 -- Move a following camera to the next body that exists (Crew, then Mate, then Crew).
 function Camera.next(name)
   if type(name) ~= "string" or name == "" then return nil, "player name is required" end
-  local player = game.get_player(name)
+  local player = Owner.resolve(name)
   if not player then return nil, "unknown player: " .. name end
   local entry = entries()[player.index]
   if not (entry and entry.following) then return nil, name .. " is not a camera; call camera_follow first" end
@@ -77,7 +78,7 @@ end
 
 function Camera.follow(name, zoom, target)
   if type(name) ~= "string" or name == "" then return nil, "player name is required" end
-  local player = game.get_player(name)
+  local player = Owner.resolve(name)
   if not player then return nil, "unknown player: " .. name end
   if zoom ~= nil and (type(zoom) ~= "number" or zoom ~= zoom or zoom <= 0 or zoom > 4) then
     return nil, "zoom must be greater than 0 and at most 4"
@@ -111,7 +112,7 @@ end
 
 function Camera.stop(name)
   if type(name) ~= "string" or name == "" then return nil, "player name is required" end
-  local player = game.get_player(name)
+  local player = Owner.resolve(name)
   if not player then return nil, "unknown player: " .. name end
   local list = entries()
   local entry = list[player.index]
@@ -124,7 +125,7 @@ end
 
 function Camera.status(name)
   if type(name) ~= "string" or name == "" then return nil, "player name is required" end
-  local player = game.get_player(name)
+  local player = Owner.resolve(name)
   if not player then return nil, "unknown player: " .. name end
   return camera_state(player, entries()[player.index])
 end

@@ -53,3 +53,7 @@ The original Spawn & Play stopped following and moved the spectator to spawn wit
 The live button attached quartermeat at (0, 0) with 250 HP and enabled viewer input. Four characters were present, including the three agents. Use Spectate and Play for subsequent transitions.
 
 The live Play test joined the existing campaign at 3440×1440 on the RTX 3090 Ti using the very-high preset and PipeWire stereo. With zero players connected, the world advanced from tick 41851320 to 41851867 in nine seconds. All three pilot services stayed active. Spectate appeared at the top center. The player took over, so the return path was tested only in automated checks.
+
+## Seed 1816403792 · local player
+
+The first client joined with an empty name. The owner resolver recognizes that blank first player only on this seed while the named account is absent. It leaves Steam settings untouched. Check the connected player and owner attribution before relying on recorded placements.

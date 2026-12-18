@@ -15,10 +15,18 @@ func TestIntegrationLessons(t *testing.T) {
 		t.Skip("set CREWMATE_INTEGRATION=1")
 	}
 	var output string
-	game := hostTestFixture(t, `{"seed":20260912}`, func(source, work string) string {
+	game := hostTestFixture(t, `{"seed":1816403792}`, func(source, work string) string {
 		output = filepath.Join(work, "script-output", "crewmate")
 		dir := filepath.Join(work, "fixture")
 		if err := os.CopyFS(dir, os.DirFS(source)); err != nil {
+			t.Fatal(err)
+		}
+		owner := filepath.Join(dir, "script", "owner.lua")
+		src, err := os.ReadFile(owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(owner, []byte(strings.ReplaceAll(string(src), "game.", "Owner.fixture.")), 0644); err != nil {
 			t.Fatal(err)
 		}
 		file := filepath.Join(dir, "script", "lessons.lua")
@@ -27,6 +35,7 @@ func TestIntegrationLessons(t *testing.T) {
 			t.Fatal(err)
 		}
 		lua := strings.Replace(string(b), "return Lessons", `
+local Camera = require("script.camera")
 remote.add_interface("test_lessons", {run = function()
   local surface = game.surfaces.nauvis
   Lessons.observe{name=events.on_blueprint_settings_pasted}
@@ -36,9 +45,32 @@ remote.add_interface("test_lessons", {run = function()
     observe({name=id, entity=e, item_stack={name="transport-belt",count=2}, recipe={name="transport-belt"}}, player)
   end
   send(events.on_built_entity)
-  player.name = "quartermeat"
+  local named = {name="quartermeat", index=3, connected=false}
+  local first = player
+  Owner.fixture = {surfaces=game.surfaces, get_player=function(key)
+    if key == 1 then return first end
+    if key == named.name then return named end
+  end}
+  player.name, player.index, player.connected = "", 1, false
+  assert(Owner.resolve("quartermeat") == named)
+  send(events.on_built_entity)
+  named.name = "other"
+  assert(Camera.status("other").player == "other")
+  assert(not Camera.status("unknown"))
+  Owner.fixture.surfaces = {nauvis={map_gen_settings={seed=20260912}}}
+  assert(not Camera.status("quartermeat"))
+  send(events.on_built_entity)
+  Owner.fixture.surfaces = game.surfaces
+  player = {name="", index=2, surface=surface, position={x=0,y=0}}
+  send(events.on_built_entity)
+  player = first
+  assert(Camera.follow("quartermeat").player == "quartermeat")
+  assert(Camera.next("quartermeat").player == "quartermeat")
+  assert(Camera.status("quartermeat").following)
+  assert(not Camera.stop("quartermeat").following)
   send(events.on_player_joined_game)
   send(events.on_player_crafted_item)
+  player.name = "quartermeat"
   send(events.on_player_crafted_item)
   send(events.on_built_entity)
   send(events.on_gui_opened)
@@ -66,7 +98,7 @@ return Lessons`, 1)
 		return string(b)
 	}
 	trace := read("lessons.jsonl")
-	if strings.Count(trace, "\n") != 6 || strings.Contains(trace, "other") || !strings.Contains(trace, `"seed":20260912`) {
+	if strings.Count(trace, "\n") != 6 || strings.Count(trace, `"player":"quartermeat"`) != 6 || !strings.Contains(trace, `"seed":1816403792`) {
 		t.Fatal(trace)
 	}
 	deadline := time.Now().Add(8 * time.Second)

@@ -1,4 +1,5 @@
 -- Observe the owner's actions only. Nothing here directs a body or reads chat.
+local Owner = require("script.owner")
 local Lessons = {}
 local events = defines.events
 local trace, plan = "crewmate/lessons.jsonl", "crewmate/build-plan.md"
@@ -39,11 +40,11 @@ local function record(player, r, target)
     storage.lessons = s
     append(plan, ("\n## quartermeat · seed %d · tick %d\n\nObserved actions in order. Facing 0 north, 4 east, 8 south, 12 west.\n"):format(seed, game.tick))
     append(trace, helpers.table_to_json{kind = "join", seed = seed, tick = game.tick,
-      player = player.name, surface = player.surface.name, position = player.position})
+      player = Owner.name, surface = player.surface.name, position = player.position})
     if r.kind == "join" then return end
   end
   target = target or player
-  r.tick, r.seed, r.player = game.tick, s.seed, player.name
+  r.tick, r.seed, r.player = game.tick, s.seed, Owner.name
   r.position, r.surface = target.position, target.surface.name
   r.count = r.count or 1
   if r.kind == "build" and not s.built[r.entity] then
@@ -76,7 +77,7 @@ local actions = {
 }
 
 local function observe(event, player)
-  if not player or player.name ~= "quartermeat" then return end
+  if not player or not Owner.matches(player) then return end
   local id = event.name
   if id == events.on_player_joined_game then
     return record(player, {kind = "join"})
