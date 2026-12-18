@@ -96,6 +96,12 @@ local interface =
   brute_stop = brute_control(Brute.stop),
   brute_status = brute_control(Brute.status),
 
+  camera_navigate = guarded(function(argument)
+    local state, err = Camera.navigate(argument)
+    if not state then return fail(err) end
+    return ok(state)
+  end),
+
   camera_follow = guarded(function(argument)
     local state, err = Camera.follow(argument.player, argument.zoom, argument.target)
     if not state then return fail(err) end

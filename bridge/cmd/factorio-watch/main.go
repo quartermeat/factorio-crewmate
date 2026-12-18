@@ -220,6 +220,9 @@ func (m *monitor) check(root string) string {
 }
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "input" {
+		os.Exit(input(os.Args[2]))
+	}
 	root := filepath.Join(os.Getenv("HOME"), ".local/state/factorio-view")
 	last := ""
 	var m monitor

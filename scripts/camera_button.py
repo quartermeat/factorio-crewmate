@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import math
 import subprocess
 
 import gi
@@ -228,7 +229,7 @@ def viewer_corner(pid):
             pos = re.search(r"Position: (-?\d+),(-?\d+)", geo)
             size = re.search(r"Geometry: (\d+)x(\d+)", geo)
             if pos and size and int(size.group(1)) > 200:
-                return int(pos.group(1)) + int(size.group(1)), int(pos.group(2))
+                return int(pos.group(1)) + int(size.group(1)), int(pos.group(2)), window
     except OSError:
         pass
     return None
@@ -240,6 +241,10 @@ class Button(Gtk.Window):
         # resize or decorate it.
         super().__init__(type=Gtk.WindowType.POPUP, title="Factorio camera")
         self.camera = Camera(player)
+        self.input_process = None
+        self.input_window = None
+        self.held = set()
+        GLib.timeout_add(60, self.navigate)
         self.set_accept_focus(False)
         self.set_size_request(WIDTH, HEIGHT)
         self.set_resizable(False)
@@ -293,6 +298,52 @@ class Button(Gtk.Window):
         self.place()
         return True
 
+    def bind_input(self, window):
+        if window == self.input_window and (not window or self.input_process.poll() is None):
+            return
+        if self.input_process:
+            if self.input_process.poll() is None:
+                self.input_process.terminate()
+            self.input_process.wait()
+            self.input_process.stdout.close()
+        self.held.clear()
+        self.input_window = window
+        self.input_process = None
+        if window:
+            self.input_process = subprocess.Popen(
+                [str(PLAY.with_name("factorio-watch")), "input", window], stdout=subprocess.PIPE)
+            os.set_blocking(self.input_process.stdout.fileno(), False)
+
+    def navigate(self):
+        if not self.input_process or self.input_process.poll() is not None:
+            self.held.clear()
+            return True
+        wheel = 0
+        tapped = set()
+        for line in (self.input_process.stdout.read() or b"").splitlines():
+            if line == b"reset":
+                self.held.clear()
+                tapped.clear()
+                wheel = 0
+            elif line in (b"+", b"-"):
+                wheel += 1 if line == b"+" else -1
+            elif line.startswith(b">"):
+                self.held.add(line[1:])
+                tapped.add(line[1:])
+            elif line.startswith(b"<"):
+                self.held.discard(line[1:])
+        keys = self.held | tapped
+        dx = int(b"d" in keys) - int(b"a" in keys)
+        dy = int(b"s" in keys) - int(b"w" in keys)
+        if dx or dy or wheel:
+            length = max(1, math.hypot(dx, dy))
+            try:
+                self.camera.request("navigate", dx=dx / length, dy=dy / length, wheel=max(-8, min(8, wheel)))
+            except ERRORS as error:
+                self.held.clear()
+                print("Camera navigation:", error, flush=True)
+        return True
+
     def track_native(self):
         if self.camera.pid > 0:
             self.place()
@@ -300,12 +351,15 @@ class Button(Gtk.Window):
 
     def place(self):
         position = None
+        window = None
         if self.camera.pid > 0:
             position = native_position(self.camera.pid, self.get_size()[0])
         elif self.camera.viewer:
             corner = viewer_corner(self.camera.viewer)
             if corner:
+                window = corner[2]
                 position = corner[0] - FROM_RIGHT, corner[1] + FROM_TOP
+        self.bind_input(window)
         if position:
             self.move(*position)
             if not self.get_visible():

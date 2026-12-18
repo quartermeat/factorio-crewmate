@@ -1,7 +1,7 @@
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import camera_button as camera
 
@@ -86,6 +86,20 @@ class TestCamera(unittest.TestCase):
     def test_native_position_only_when_focused(self, output):
         self.assertEqual(camera.native_position(123, 90), (1475, 8))
         self.assertIsNone(camera.native_position(456, 90))
+
+
+class TestNavigation(unittest.TestCase):
+    def test_hold_scroll_tap_and_focus_loss(self):
+        view = Mock()
+        view.held = set()
+        view.input_process.poll.return_value = None
+        view.input_process.stdout.read.side_effect = [b">w\n+\n", b"", b"<w\n>d\n<d\n-\n", b">a\nreset\n"]
+        for _ in range(4):
+            camera.Button.navigate(view)
+        self.assertEqual(view.camera.request.call_count, 3)
+        args = [c.kwargs for c in view.camera.request.call_args_list]
+        self.assertEqual(args, [dict(dx=0, dy=-1, wheel=1), dict(dx=0, dy=-1, wheel=0),
+                                dict(dx=1, dy=0, wheel=-1)])
 
 
 class TestSession(unittest.TestCase):

@@ -77,3 +77,5 @@ Watch for a private ticket acknowledgement. You can keep playing or leave while 
     EPM, status
 
 Each task runs in a separate copy of the Factorio project. Codex can investigate, prepare changes and run tests there. Changes need EPM review before they reach the live game. A task does not reopen the desktop conversation. Keep sensitive details out of team chat.
+
+Click the tiled viewer to focus it. Use the mouse wheel to zoom and hold WASD to pan. Panning leaves the follow target. Click **Next** to follow the next avatar at your current zoom.

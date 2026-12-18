@@ -19,6 +19,8 @@ local function camera_state(player, entry)
     following = entry and entry.following or false,
     connected = player.connected,
     controller = player.connected and player.controller_type or nil,
+    manual = entry and entry.manual or false,
+    position = player.position,
     zoom = entry and entry.zoom or nil,
     target = entry and entry.target or "crew",
     has_original_character = entry and entry.character ~= nil and entry.character.valid or false,
@@ -31,6 +33,7 @@ local function body_of(name)
 end
 
 local function point_at_crew(player, entry)
+  if entry and entry.manual then return end
   local body = body_of(entry and entry.target or "crew")
   if not body then return end
   if player.surface ~= body.surface or
@@ -68,6 +71,7 @@ function Camera.next(name)
   for step = 1, #TARGETS do
     local candidate = TARGETS[(current + step - 1) % #TARGETS + 1]
     if body_of(candidate) then
+      entry.manual = false
       entry.target = candidate
       activate(player, entry)
       return camera_state(player, entry)
@@ -89,6 +93,7 @@ function Camera.follow(name, zoom, target)
   end
   local list = entries()
   local entry = list[player.index] or {}
+  entry.manual = false
   entry.following = true
   entry.zoom = zoom or entry.zoom or DEFAULT_ZOOM
   if target ~= nil then
@@ -121,6 +126,29 @@ function Camera.stop(name)
     if restore(player, entry) then list[player.index] = nil end
   end
   return camera_state(player, list[player.index])
+end
+
+function Camera.navigate(args)
+  if type(args.player) ~= "string" or args.player == "" then return nil, "player name is required" end
+  local player = Owner.resolve(args.player)
+  local entry = player and entries()[player.index]
+  if not (entry and entry.following and player.connected and player.controller_type == defines.controllers.spectator) then
+    return nil, "spectator camera required"
+  end
+  local dx, dy, wheel = args.dx or 0, args.dy or 0, args.wheel or 0
+  for _, value in ipairs({dx, dy, wheel}) do
+    if type(value) ~= "number" or value ~= value or math.abs(value) > 8 then return nil, "invalid navigation delta" end
+  end
+  if wheel ~= 0 then
+    entry.zoom = math.max(0.15, math.min(4, entry.zoom * 1.20 ^ wheel))
+    player.zoom = entry.zoom
+  end
+  if dx ~= 0 or dy ~= 0 then
+    local pos = player.position
+    entry.manual = true
+    player.teleport({pos.x + dx / entry.zoom, pos.y + dy / entry.zoom})
+  end
+  return camera_state(player, entry)
 end
 
 function Camera.status(name)

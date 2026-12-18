@@ -22,6 +22,8 @@ func TestIntegrationCameraCallsValidate(t *testing.T) {
 		{"camera_follow", map[string]any{"player": "nobody-here"}, "unknown player"},
 		{"camera_stop", map[string]any{"player": "nobody-here"}, "unknown player"},
 		{"camera_status", map[string]any{}, "player name is required"},
+		{"camera_navigate", map[string]any{}, "player name is required"},
+		{"camera_navigate", map[string]any{"player": "nobody-here", "dx": 1}, "spectator camera required"},
 		{"camera_next", map[string]any{}, "player name is required"},
 		{"camera_next", map[string]any{"player": "nobody-here"}, "unknown player"},
 		{"camera_follow", map[string]any{"player": "nobody-here", "target": "mate"}, "unknown player"},
