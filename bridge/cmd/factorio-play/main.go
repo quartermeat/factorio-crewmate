@@ -95,7 +95,7 @@ func play() error {
 	if err = os.MkdirAll(native, 0700); err != nil {
 		return err
 	}
-	cfg := "[path]\nread-data=__PATH__executable__/../../data\nwrite-data=" + native + "\n\n[graphics]\nfull-screen=true\n"
+	cfg := "[path]\nread-data=__PATH__executable__/../../data\nwrite-data=" + native + "\n\n[graphics]\nfull-screen=true\n" + soundDefaults
 	if _, err = os.Stat(native + "/config.ini"); os.IsNotExist(err) {
 		if err = os.WriteFile(native+"/config.ini", []byte(cfg), 0600); err != nil {
 			return err
@@ -109,11 +109,15 @@ func play() error {
 	if err = os.WriteFile(native+"/steam_appid.txt", []byte("427520\n"), 0600); err != nil {
 		return err
 	}
-	return run("systemd-run", "--user", "--collect", "--no-block", "--unit="+unit,
-		"--working-directory="+native, "--setenv=DISPLAY=:0", "--setenv=SteamAppId=427520", "--setenv=SteamGameId=427520",
+	args := []string{"--user", "--collect", "--no-block", "--unit=" + unit,
+		"--working-directory=" + native, "--setenv=DISPLAY=:0", "--setenv=SteamAppId=427520", "--setenv=SteamGameId=427520",
 		"-p", "UnsetEnvironment=LIBGL_ALWAYS_SOFTWARE WAYLAND_DISPLAY", "-p", "TimeoutStartSec=150", "-p", "TimeoutStopSec=150",
-		"-p", "ExecStartPre="+self+" prepare", "-p", "ExecStartPost="+self+" joined", "-p", "ExecStopPost="+self+" restore",
-		game, "--config", native+"/config.ini", "--mod-directory", root+"/mods", "--fullscreen", "--force-graphics-preset", "very-high", "--video-memory-usage", "all", "--mp-connect", endpoint)
+		"-p", "ExecStartPre=" + self + " prepare", "-p", "ExecStartPost=" + self + " joined", "-p", "ExecStopPost=" + self + " restore"}
+	if sink := playSink(); sink != "" {
+		args = append(args, "--setenv=PULSE_SINK="+sink)
+	}
+	return run("systemd-run", append(args,
+		game, "--config", native+"/config.ini", "--mod-directory", root+"/mods", "--fullscreen", "--force-graphics-preset", "very-high", "--video-memory-usage", "all", "--mp-connect", endpoint)...)
 }
 
 func privatePID() string {

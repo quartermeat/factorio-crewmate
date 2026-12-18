@@ -81,3 +81,7 @@ The first client joined with an empty name. The owner resolver recognizes that b
 Crew, Guard and Mate report plan steps to in-game chat, including automatic plans. A joining player gets a recap of running plans. Repeated identical work messages are suppressed for ten seconds. Restart the Carl pilot services after deploying the matching mod to enable non-plan notifications.
 
 Jeremy prefers Factorio's original character animations. The extra pickaxe, axe and hammer overlays were removed. [Player controls and chat](camera.md) covers the interaction. The original map and pilot history from the December 9 run are archived in `~/.local/share/factorio-campaign-backups/2026-12-09-182658-2478311414/1797557686817948105/`.
+
+## Play audio
+
+Fullscreen Play starts with effects enabled and music muted in the native profile. At launch the helper selects Spotify's current output via PulseAudio on PipeWire, falling back to Easy Effects and then the desktop default. This only affects the game. Compare the two sink IDs with `pactl --format=json list sink-inputs` during play. The viewer remains silent.

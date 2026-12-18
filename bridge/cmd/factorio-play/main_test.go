@@ -37,6 +37,14 @@ func TestPlay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.WriteFile(dir+"/pactl", []byte(`#!/bin/sh
+case "$3" in
+sink-inputs) echo '[{"sink":95,"properties":{"application.name":"Spotify"}}]';;
+sinks) echo '[{"index":95,"name":"test_sink"}]';;
+esac
+`), 0700); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("LOG", dir+"/calls")
 	t.Setenv("PATH", dir)
 	if err := play(); err != nil {
@@ -46,12 +54,31 @@ func TestPlay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, flag := range []string{"ExecStopPost=", "ExecStartPost=", "ExecStartPre=", "--no-block", "--fullscreen", "--force-graphics-preset very-high", "--mp-connect " + endpoint, "DISPLAY=:0"} {
+	for _, flag := range []string{"ExecStopPost=", "ExecStartPost=", "ExecStartPre=", "--no-block", "--fullscreen", "--force-graphics-preset very-high", "--mp-connect " + endpoint, "DISPLAY=:0", "--setenv=PULSE_SINK=test_sink"} {
 		if !strings.Contains(string(data), flag) {
 			t.Fatal(flag)
 		}
 	}
+	cfg, err := os.ReadFile(native + "/config.ini")
+	if err != nil || !strings.Contains(string(cfg), soundDefaults) {
+		t.Fatal("missing sound defaults", err)
+	}
 	if strings.Contains(string(data), "--disable-audio") {
 		t.Fatal("audio disabled")
+	}
+}
+
+func TestSpotifySink(t *testing.T) {
+	const devices = `[{"index":57,"name":"hardware"},{"index":95,"name":"easyeffects_sink"}]`
+	for _, tc := range []struct{ inputs, sinks, want string }{
+		{`[{"sink":57,"properties":{"application.name":"Spotify"}},{"sink":95,"properties":{"application.name":"other"}}]`, devices, "hardware"},
+		{`[{"sink":57,"corked":true,"properties":{"application.name":"Spotify"}},{"sink":95,"properties":{"application.name":"spotify"}}]`, devices, "easyeffects_sink"},
+		{"[]", devices, "easyeffects_sink"},
+		{"[]", "[]", ""},
+		{"", "", ""},
+	} {
+		if got := spotifySink([]byte(tc.inputs), []byte(tc.sinks)); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.inputs, got, tc.want)
+		}
 	}
 }
