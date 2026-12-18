@@ -344,7 +344,7 @@ func (s *epmSession) start() error {
 	}
 	// Project only structured fields, never pilot logs, messages or inventories.
 	snapshot := epmMap{"Conversation": s.history}
-	for _, body := range []string{"crew", "mate", "guard"} {
+	for _, body := range []string{"crew", "mate", "guard", "brute"} {
 		raw, err := s.game.Call("status", epmMap{"body": body})
 		var status struct {
 			Body struct {

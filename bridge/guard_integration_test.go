@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Three bodies at once: Crew, Mate and Guard each get their own character and
+// Four bodies at once: starting Brute twice creates one additional character with its own
 // pockets, and an action on one does not touch the others.
 func TestGuardBodyIntegration(t *testing.T) {
 	if os.Getenv("CREWMATE_INTEGRATION") == "" {
@@ -20,8 +20,13 @@ func TestGuardBodyIntegration(t *testing.T) {
 			t.Fatalf("summon %s: %v", body, err)
 		}
 	}
+	for _, method := range []string{"brute_status", "brute_start", "brute_start", "brute_stop"} {
+		if _, err := game.Call(method, nil); err != nil {
+			t.Fatalf("%s: %v", method, err)
+		}
+	}
 	names := map[string]string{}
-	for _, body := range []string{"crew", "mate", "guard"} {
+	for _, body := range []string{"crew", "mate", "guard", "brute"} {
 		raw, err := game.Call("status", map[string]any{"body": body})
 		if err != nil {
 			t.Fatalf("status %s: %v", body, err)
@@ -59,7 +64,7 @@ func TestGuardBodyIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.TrimSpace(reply) != "3" {
-		t.Fatalf("want 3 characters, got %q", reply)
+	if strings.TrimSpace(reply) != "4" {
+		t.Fatalf("want 4 characters, got %q", reply)
 	}
 }

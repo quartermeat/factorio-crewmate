@@ -123,3 +123,7 @@ Open `script-output/crewmate/production.png` under the rendering client's write-
 ## Local pilot guidance
 
 Crew receives the Nauvis opening in each decision prompt. Guard receives role-specific guidance on verified threats and pending supply requests. Mate reads the same opening through its pilot brief. Report a measured bottleneck and the available inputs before assigning more work.
+
+## Brute trial avatar
+
+Run `crewmate call brute_start` to summon Brute and start its independent search. Use `crewmate call brute_status` for the trial state and `crewmate call brute_stop` to pause. Commands work with the default body selected. Use `crewmate -body brute call status` to inspect the fourth character or cycle to Brute in Spectate.

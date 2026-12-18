@@ -1,6 +1,6 @@
 -- Full event history outside the save; report work as it changes.
 local Voice = {}
-local BodyName = {crew = "Crew", mate = "Mate", guard = "Guard"}
+local BodyName = {crew = "Crew", mate = "Mate", guard = "Guard", brute = "Brute"}
 local active_body = "crew"
 function Voice.context(name) active_body = name end
 local HISTORY_LIMIT = 64

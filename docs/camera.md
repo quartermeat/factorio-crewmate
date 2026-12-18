@@ -1,7 +1,7 @@
 # Playing and spectating
 
 Use the controls in the top right of the Factorio viewer. **Next** switches
-between Crew, Mate and Guard. **Play** opens Factorio fullscreen on the main
+between Crew, Mate, Guard and Brute. **Play** opens Factorio fullscreen on the main
 display and returns you to your own character. The game handles input directly.
 If you have no saved character, **Spawn & Play** creates one near the Nauvis
 spawn point.
@@ -34,9 +34,9 @@ bridge/crewmate call camera_status '{"player":"quartermeat"}'
 bridge/crewmate call camera_stop '{"player":"quartermeat"}'
 ```
 
-`zoom` is optional and defaults to 0.6. `target` (`crew`, `mate` or `guard`) picks the body to
+`zoom` is optional and defaults to 0.6. `target` (`crew`, `mate`, `guard` or `brute`) picks the body to
 follow; `camera_next '{"player":"quartermeat"}'` moves to the next body that exists
-(Crew, Mate, Guard). `scripts/camera_button.py` provides the viewer controls.
+(Crew, Mate, Guard, Brute). `scripts/camera_button.py` provides the viewer controls.
 Both `pilot.sh world` and `restart` start them alongside the viewer client.
 The player must already exist in the
 save. Calling `camera_follow` while they are offline records the choice for
@@ -54,7 +54,7 @@ remain live-view acceptance checks.
 
 ## Following the team
 
-Open the in-game chat history to review what Crew, Mate and Guard are doing. The name identifies the pilot. Look for the plan, step, material or destination, then the outcome. The local server keeps a separate event history in `script-output/crewmate/events.jsonl`.
+Open the in-game chat history to review what Crew, Mate, Guard and Brute are doing. The name identifies the pilot. Look for the plan, step, material or destination, then the outcome. The local server keeps a separate event history in `script-output/crewmate/events.jsonl`.
 
 ## Talking to Codex
 

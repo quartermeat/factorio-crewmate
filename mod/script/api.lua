@@ -13,6 +13,7 @@ local Job = require("script.job")
 local Stash = require("script.stash")
 local Camera = require("script.camera")
 local AutoResearch = require("script.autoresearch")
+local Brute = require("script.brute")
 local reply = Voice.reply
 
 -- Summoning never needs a personality. A primary (and secondary) may be passed to
@@ -74,8 +75,27 @@ local function guarded(handler)
   end
 end
 
+-- These controls always address the dedicated trial body, including calls from Crew.
+local function brute_control(operation, spawn)
+  return guarded(function()
+    return Body.with("brute", function()
+      if spawn then
+        local body, err = Body.ensure(game.forces.player)
+        if not body then return fail(err) end
+      end
+      local state, err = operation()
+      if not state then return fail(err) end
+      return ok(state)
+    end)
+  end)
+end
+
 local interface =
 {
+  brute_start = brute_control(Brute.start, true),
+  brute_stop = brute_control(Brute.stop),
+  brute_status = brute_control(Brute.status),
+
   camera_follow = guarded(function(argument)
     local state, err = Camera.follow(argument.player, argument.zoom, argument.target)
     if not state then return fail(err) end

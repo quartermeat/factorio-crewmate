@@ -34,8 +34,9 @@ end
 -- Bodies besides Crew, each with its own storage slot, display name and colour.
 -- Guard is a protector body: it keeps turrets loaded and repaired.
 local OTHERS = {mate = {name = "Mate", color = {r = 0.35, g = 0.70, b = 0.90}},
-  guard = {name = "Guard", color = {r = 0.80, g = 0.25, b = 0.25}}}
-local ORDER = {"mate", "guard"}
+  guard = {name = "Guard", color = {r = 0.80, g = 0.25, b = 0.25}},
+  brute = {name = "Brute", color = {r = 0.70, g = 0.35, b = 0.95}}}
+local ORDER = {"mate", "guard", "brute"}
 
 local function named_states()
   storage.crew = storage.crew or {}
