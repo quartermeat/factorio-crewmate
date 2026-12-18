@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import pilot_carl
 
@@ -14,6 +15,22 @@ OBS = {"machines":[{"id":20,"name":"lab","x":1,"y":2,"input":{}},
 
 
 class DecisionTests(unittest.TestCase):
+    @patch.object(pilot_carl, "stop", return_value=False)
+    @patch.object(subprocess, "Popen")
+    def test_model_runs_carl_in_worker_mode(self, popen, _stop):
+        process = popen.return_value
+        process.returncode = 0
+        process.communicate.return_value = ('{"action":"wait"}', "")
+        with patch.dict(os.environ, {"PILOT_CARL_MODEL": "test-model"}):
+            self.assertEqual(pilot_carl.ask_model("choose"), {"action": "wait"})
+        argv = popen.call_args.args[0]
+        self.assertEqual(argv[0], "bwrap")
+        self.assertEqual(argv[argv.index("--") + 1:], [
+            str(pilot_carl.HOME / "carl"), "-worker", "-context-limit", "16384",
+            "-model", "test-model", "-cwd", str(pilot_carl.HOME / "pilot"),
+            "-prompt-file", str(pilot_carl.HOME / "pilot/prompt.txt"),
+        ])
+
     def test_lab_options_reflect_actual_required_science_and_supply(self):
         observation = {**OBS, "required_packs":["logistic-science-pack"]}
         self.assertEqual(pilot_carl.lab_options(observation), [
