@@ -129,7 +129,7 @@ function Camera.status(name)
   return camera_state(player, entries()[player.index])
 end
 
-script.on_event(defines.events.on_player_joined_game, function(event)
+function Camera.joined(event)
   local player = game.get_player(event.player_index)
   local entry = entries()[event.player_index]
   if not entry then return end
@@ -138,7 +138,7 @@ script.on_event(defines.events.on_player_joined_game, function(event)
   elseif restore(player, entry) then
     entries()[event.player_index] = nil
   end
-end)
+end
 
 script.on_nth_tick(6, function()
   for index, entry in pairs(entries()) do

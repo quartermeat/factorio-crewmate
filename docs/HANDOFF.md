@@ -4,11 +4,23 @@ Keep the campaign visible. Use the one-cell viewer for Spectate and native fulls
 
 ## Current campaign
 
-Use the existing world. The active pilots run from the main checkout. The detached factorio-live checkout holds the mod at v0.50.1. The subsequent pilot fixes require no mod reload. The older bootstrap in campaign-runtime.md creates a different world.
+Jeremy is demonstrating a fresh Space Age opening. The active pilots run from the main checkout. The detached factorio-live checkout supplies the mod to both clients and the server. Keep them on the same version. The older bootstrap in campaign-runtime.md creates a different world.
 
 Mate switched to the Codex run-mate controller after Claude reached its weekly limit. Keep one controller per body. Check the timestamp of actual Mate actions in ~/.local/state/factorio-pilot/actions.jsonl and inspect the latest sessions/mate-*.jsonl for errors if they stop. A running service can be sleeping between failed sessions. Check carl-events.jsonl and guard-events.jsonl for Crew and Guard.
 
-## Next objective
+## Learning the build order
+
+Jeremy leads placement. Support his opening with materials, fuel and missing production. When he leaves, keep building toward Space Age victory. Do not import orders, craft balances or coordinates from a previous world.
+
+At pickup, the Codex EPM reads the following local records.
+
+- `~/.local/share/crewmate-campaign/data/script-output/crewmate/build-plan.md` groups Jeremy's consecutive actions in order. Match the map seed before using earlier entries.
+- `lessons.jsonl` in the same directory records individual actions. Use the tick, surface, orientation and coordinates to distinguish the layout he kept from temporary placements.
+- `~/.local/state/factorio-pilot/build-lessons.md` holds Mate's interpretation. Check it against recorded actions, current output and the mailbox before turning a pattern into a new order.
+
+For each stage, write down what triggered the build, what went in, the arrangement relative to resources or the previous stage, what came out and what signalled readiness to expand. Attribute agent work separately. Treat inferred reasons as hypotheses. Ask Jeremy about intent only when the answer changes the plan. Carry the design forward through these notes and the pilot brief.
+
+## Previous world only · December 9 seed
 
 Open the oil field near (190, -380) for chemical science. Mate reported clearing the approach at (150, -290) and the spawners near (-100, -11). Scout again before advancing. Guard handles routine turret reloads. Preserve the handcraft limits in the pilot shims.
 

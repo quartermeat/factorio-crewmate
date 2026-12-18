@@ -118,6 +118,10 @@ func hostUnconfiguredTestWorld(t *testing.T) *Game {
 }
 
 func hostUnconfiguredTestWorldWithMap(t *testing.T, mapSettings string) *Game {
+	return hostTestFixture(t, mapSettings, nil)
+}
+
+func hostTestFixture(t *testing.T, mapSettings string, fixture func(source, work string) string) *Game {
 	t.Helper()
 	factorio := *executable
 	if _, err := os.Stat(factorio); err != nil {
@@ -132,6 +136,9 @@ func hostUnconfiguredTestWorldWithMap(t *testing.T, mapSettings string) *Game {
 	source, err := filepath.Abs("../mod")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if fixture != nil {
+		source = fixture(source, work)
 	}
 	if err := os.Symlink(source, filepath.Join(mods, "crewmate")); err != nil {
 		t.Fatal(err)

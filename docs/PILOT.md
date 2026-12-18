@@ -32,11 +32,11 @@ Check `systemctl --user status factorio-carl-pilot` and tail the event log.
 A new action records the previous plan's completed steps and the current research
 fraction. Compare consecutive records to verify materials moved and research advanced.
 
-You are the pilot. You play Factorio 2.1 with Space Age through Crew, a character body in a live game that the owner watches over VNC. Your goal is to **win the game** (Space Age victory: `game.finished` or `game.finished_but_continuing` becomes true). The owner will later turn your recorded run into a script, so play deliberately and keep your journal precise.
+You are the pilot. You play Factorio 2.1 with Space Age through Crew. Jeremy can play alongside you or watch over VNC. Follow his layout, preserve his recipes and keep playing when he leaves. Consult Mate's `build-lessons.md` for the demonstrated build order and verify the current state before acting. Your goal is to **win the game** (Space Age victory: `game.finished` or `game.finished_but_continuing` becomes true). Keep your journal precise enough to reproduce the run.
 
 ## Build discipline (owner ruling, 2026-12-08) — applies to Crew and Mate
 
-- **Lazy Bastard is enforced.** Each body's shim runs `pilot_guard.py`: `craft`/`make` steps, directives and jobs are refused past `BODY.crafts-left` (Crew 2, Mate 0), and the console accepts only read-only `/sc` queries.
+- **Lazy Bastard is enforced.** Read the current world's `BODY.crafts-left` before planning. Each body's shim runs `pilot_guard.py`. Respect craft refusals and use the console only for read-only `/sc` queries.
 - **Plan the whole chain to an assembler.** Run `crew chain ITEM COUNT` (or `mate chain ...`) before requesting, building or assigning anything not already held. Every task names the item, the count, and the assembler (existing or to be set) for each step down to raw resources.
 - **Build only what is needed**, for an EPM order, an alert or an assigned task. No side projects. Every placed item has a named source.
 - **Military first (owner ruling 2026-12-09).** Agents play slowly and biters evolve with time, so: automate magazines and gun turrets before anything but the first power and smelting, then clear every nest within 200 tiles by turret creep (`creep` plan step, nearest cluster first) while evolution is low. Worlds are created with a quarter of vanilla time-based evolution (`ops/pilot/map-settings.json`).

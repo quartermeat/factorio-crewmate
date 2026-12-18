@@ -1104,6 +1104,10 @@ HANDLERS.set_recipe = function(plan, body, step)
     local d = (candidate.position.x - spot.x) ^ 2 + (candidate.position.y - spot.y) ^ 2
     if not gap or d < gap then machine, gap = candidate, d end
   end
+  -- A player can edit or replace the assembler while Carl walks over.
+  if step.protect_player and (not machine or machine.unit_number ~= step.unit_number or machine.last_user) then
+    return fail(plan, "assembler changed or belongs to a player")
+  end
   local set, err = Hands.set_recipe(body, machine, step.recipe)
   if not set then return fail(plan, err) end
   record(plan, "recipe", step.recipe)
@@ -1275,7 +1279,8 @@ HANDLERS.find_machine = function(plan, body, step)
     name = step.entity, position = body.position, radius = radius, force = body.force,
   }) do
     local recipe = step.recipe and candidate.get_recipe() or nil
-    if not step.recipe or (recipe and recipe.name == step.recipe) then
+    if (not step.unit_number or candidate.unit_number == step.unit_number)
+        and (not step.recipe or (recipe and recipe.name == step.recipe)) then
       local dx, dy = candidate.position.x - body.position.x, candidate.position.y - body.position.y
       local distance = dx * dx + dy * dy
       if step.select == "eastmost" then

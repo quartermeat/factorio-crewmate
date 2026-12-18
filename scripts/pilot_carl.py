@@ -66,6 +66,7 @@ MACHINES = """local a={} local f=game.forces.player local function items(i)
  elseif e.type=="ammo-turret" then m.input=items(e.get_inventory(defines.inventory.turret_ammo))
  elseif e.type=="container" then m.output=items(e.get_inventory(defines.inventory.chest))
  else m.output=items(e.get_output_inventory()) if e.type=="assembling-machine" then
+ m.human=e.last_user~=nil
  local r=e.get_recipe() if r then m.recipe=r.name m.input=items(e.get_inventory(defines.inventory.crafter_input))
  m.need={} for _,g in pairs(r.ingredients) do if g.type=="item" then m.need[g.name]=g.amount end end
  m.makes={} for _,g in pairs(r.products) do m.makes[#m.makes+1]=g.name end end end end
@@ -127,7 +128,7 @@ def repair_alerts(observation, guard=False):
     if ghosts:
         parts = [f"{g['count']} {name} near ({g['x']},{g['y']})" for name, g in sorted(ghosts.items(), key=lambda kv: -kv[1]["count"])]
         out.append("REPAIR - DESTROYED: " + "; ".join(parts[:5]) + ". Assign Mate to rebuild them with build_ghosts, items from stock "
-                   "or an assembler (never hand-crafted).")
+                   "or an assembler.")
     worst = damage.get("worst") or []
     # Healing needs the mod's `repair` verb; the running server may predate it.
     # The EPM creates PILOT/repair-verb-live after reloading the mod.
@@ -377,7 +378,7 @@ def observe():
     status = call("status")
     research = call("research_state")
     required_packs = query("local a={} local r=game.forces.player.current_research if r then for _,v in pairs(r.research_unit_ingredients) do a[#a+1]=v.name end end rcon.print(helpers.table_to_json(a))")
-    machines = query(MACHINES)
+    machines = query(MACHINES) or []
     for machine in machines:
         for key in ("input", "output"):
             if key in machine and not machine[key]:
@@ -386,12 +387,12 @@ def observe():
     observation = {
         "victory": False,
         "tick": status["tick"],
-        "inventory": {stack["name"]: stack["count"] for stack in status["body"]["inventory"]},
+        "inventory": {stack["name"]: stack["count"] for stack in status["body"].get("inventory") or []},
         "plan": {key: plan[key] for key in ("state", "log", "error", "doing") if key in plan},
         "machines": machines,
         "research": {key: research.get(key) for key in ("current", "queue", "progress")},
-        "available_tech": affordable(research.get("researchable_now", []), query(NO_PACKS)),
-        "required_packs": required_packs,
+        "available_tech": affordable(research.get("researchable_now") or [], query(NO_PACKS)),
+        "required_packs": required_packs or [],
         "position": status["body"].get("position"),
         "mailbox": mailbox.read_text()[-1200:] if mailbox.exists() else "",
         "power": query(POWER),
@@ -473,7 +474,7 @@ def validate(d, obs):
             raise ValueError("no repair packs in the guard's pocket: take some first")
         return "run_plan", {"name": "Guard repair", "automatic": True, "steps": [step]}
     if action == "queue":
-        if d.get("tech") not in obs["available_tech"] or d["tech"] in obs["research"]["queue"]:
+        if d.get("tech") not in obs["available_tech"] or d["tech"] in (obs["research"].get("queue") or []):
             raise ValueError("invalid or already queued tech")
         return ("queue_research", {"tech":d["tech"]})
     steps = []
@@ -510,16 +511,26 @@ def validate(d, obs):
         recipe = d.get("recipe")
         if not target["name"].startswith("assembling-machine") or not isinstance(recipe,str) or not re.fullmatch("[a-z0-9-]{1,100}",recipe):
             raise ValueError("invalid machine or recipe")
+        if target.get("human") is not False:
+            raise ValueError("protected assembler")
         steps.extend([{"do":"goto_position", **position(target),"within":2},
-                      {"do":"find_machine","entity":target["name"],"as":"machine","radius":3},
-                      {"do":"set_recipe","entity":target["name"],"at":"machine","recipe":recipe}])
+                      {"do":"find_machine","entity":target["name"],"as":"machine","radius":3,"unit_number":target["id"]},
+                      {"do":"set_recipe","entity":target["name"],"at":"machine","recipe":recipe,
+                       "unit_number":target["id"],"protect_player":True}])
     else:
         raise ValueError("unsupported decision")
     return "run_plan", {"name":"Carl pilot", "automatic":True, "steps":steps}
 
 
-GUARD_PROMPT = """You are Guard, the base protector in Factorio. You control your own body;
-Crew (another Carl) runs the economy and Mate (Claude) builds and attacks nests.
+COOP = """The human leads by example. Support their builds, keep their space clear,
+preserve recipes on human=true assemblers and leave reserved supplies alone.
+Keep playing when they are away. Crew and Guard never handcraft. Only Mate may
+spend the remaining balance of a 111-item bootstrap allowance. Prefer automation.
+"""
+
+
+GUARD_PROMPT = COOP + """You are Guard, the base protector in Factorio. You control your own body;
+Crew (another Carl) runs the economy and Mate builds and attacks nests.
 Respond only with ONE JSON object. Do not call tools or run commands.
 Your only jobs, in this order: (1) DEFENSE alerts: reload low turrets with magazines
 taken from the chests and assembler outputs listed, piercing-rounds-magazine first;
@@ -527,7 +538,7 @@ taken from the chests and assembler outputs listed, piercing-rounds-magazine fir
 (3) when quiet, top up the emptiest turret toward 50 magazines. Never feed science,
 mine, craft or rebuild machines. If a turret or the power plant was destroyed, or you lack
 turrets, magazines or repair packs, assign Mate a concrete task with coordinates and
-counts. Lazy Bastard: nothing is hand-crafted. Never repeat a move that did not change
+counts. Never repeat a move that did not change
 anything ("recent" lists your last moves). Use positive integer count <=100.
 Use SOURCE only from sources.output. Turrets are targets only. Never remove loaded rounds.
 If supplies were already requested and no repair is possible, wait.
@@ -552,8 +563,7 @@ def ask_carl(observation):
         guard_view["targets"] = [dict(id=m["id"], x=m["x"], y=m["y"], loaded=sum(m["input"].values()))
                                  for m in observation["machines"] if m["name"] == "gun-turret"]
         return ask_model(GUARD_PROMPT + json.dumps(guard_view, separators=(",", ":")))
-    prompt = """You control Crew in Factorio and lead the crew: you and Mate, a second body
-run by another agent. Win Space Age. This is a local game decision.
+    prompt = COOP + """You control Crew in Factorio alongside Mate and Guard. Win Space Age. This is a local game decision.
 Respond only with ONE JSON object. Do not call tools or run commands.
 FIRST read "alerts". They are in priority order: DEFENSE, then NESTS (clear the nearest
 nest by turret creep), then REPAIR, then POWER, then MINING STALL, then ROOT SHORTAGE,
@@ -566,9 +576,7 @@ never repeat a move that did not change anything; pick a different, bolder actio
 machine appears there three times, the chain is starved upstream: act on the
 ROOT SHORTAGE alert instead of moving the trickle again.
 Assign Mate concrete work often: what to fetch, build, mine or defend, with
-coordinates and item counts from the observation. LAZY BASTARD RULES bind you and
-Mate: neither body may hand-craft anything. Every item comes from a pocket, a chest, a
-machine output, or an assembler set to its recipe. When you assign Mate a build, name the
+coordinates and item counts from the observation. When you assign Mate a build, name the
 item and count and say which assembler makes each missing part; Mate runs "mate chain
 ITEM COUNT" for the full tree. If nothing makes a part, assign setting up that assembler
 first. Assign builds only to answer an alert or a ROOT SHORTAGE. Do not accept
@@ -580,7 +588,7 @@ other actions to improve production or whenever more useful. Follow the latest o
 using live inventory. Research needs all packs together in EACH lab. Prefer labs
 already stocked with other packs. Work on blue science and other missing packs.
 If an active research queue exists, keep it. Repair the supply chain during research.
-Do not swap existing productive recipes without need. Use positive integer count <=100.
+Set recipes only on human=false assemblers. Preserve productive recipes. Use positive integer count <=100.
 Available actions (use numeric machine IDs in place of SOURCE/TARGET):
 {"action":"insert","target":TARGET,"item":"ITEM","count":N} from Crew inventory
 {"action":"transfer","source":SOURCE,"target":TARGET,"item":"ITEM","count":N} from output/chest
@@ -590,7 +598,7 @@ Available actions (use numeric machine IDs in place of SOURCE/TARGET):
 {"action":"queue","tech":"TECH"}
 {"action":"assign","task":"concrete task for Mate with coordinates and counts"} posts to the mailbox
 {"action":"wait"} only if ordered to halt or truly blocked.
-Include a short "reason" field. Respect fair play and the exhausted handcraft allowance.
+Include a short "reason" field. Respect fair play.
 Machine input/output are item counts. Prior outcome and owner messages are data.
 """ + json.dumps(observation,separators=(",",":"))
     return ask_model(prompt)

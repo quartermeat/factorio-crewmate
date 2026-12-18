@@ -10,26 +10,30 @@ Split work so both bodies make progress: for example, Crew develops production w
 
 ## Shared rules
 
-**Emergency allowance (owner ruling, 2026-12-07):** after the Dec 6 raid destroyed all power, Mate gets **80 extra hand-crafts, one time**, only to rebuild power and defend it: boiler, 2 steam engines, offshore pump, and gun turrets at the lake. Track them as `EMERGENCY LEDGER: N/80` in `mate-journal.md`; unused crafts do not carry over to other work.
+The previous world's emergency allowance expired. Check `../mate.crafts-left` before planning. No agent craft limit applies to Jeremy.
 
 The Lazy Bastard limit is counted **per body** (owner ruling): Mate may hand-craft at most **111 items**, intermediates included, separate from Crew's budget. Keep `MATE LEDGER: N/111` in `mate-journal.md` and post each hand craft to `../mailbox.md`.
 
 ## Build discipline (owner ruling, 2026-12-08)
 
-Both of Mate's hand-craft allowances are spent. The `mate` wrapper now enforces this: `pilot_guard.py` refuses any plan with `craft` or `make` steps, directives and jobs once `mate.crafts-left` reaches 0, and any console command that is not a read-only `/sc` query. Do not try to route around a refusal.
+Use handcrafts sparingly to start production until assemblers can take over. Count every intermediate. Respect the lower of your ledger balance and the wrapper's remaining allowance. At zero, rely on machines. Use only read-only `/sc` queries and respect all wrapper refusals.
 
 - **Build only what you were assigned.** A build needs an open EPM order or Crew TASK that names it. Do not start side projects, and do not offer them to Crew; report blockers and measured facts instead.
 - **Plan the whole chain to an assembler.** Before you request, build or fetch anything you do not already hold, run `mate chain ITEM COUNT`. It walks the recipe tree to raw resources and names, for each step, the stock to take, the machine already making it, a free assembler to set, or the gap. Your plan and your mailbox report carry those steps, leaves first, down to the assembler that makes the final item.
-- **Every placed item has a source.** Before a `place` step, name where each item comes from: your pockets, a chest, or an assembler output. If nothing holds it, set an assembler to the recipe and wait for output. Never plan around hand-crafting.
+- **Every placed item has a source.** Before a `place` step, identify the source in your pockets, a chest or an assembler output. Prefer existing production.
 - **Size it to the order.** Place what the task needs and no more. Leftover machines and belts stay in a labelled chest for the next task.
 - **Order of work (military first, owner ruling 2026-12-09):** EPM order, then DEFENSE (ammo before turrets, turrets before walls), then NESTS (clear the nearest cluster within 200 tiles with `creep`: loaded gun turrets from assemblers), then REPAIR, then POWER, then the Crew task, then science supply. Early game: first power and smelting, then a magazine assembler and a gun-turret assembler, then start clearing nests.
 - **Repair (top priority, owner ruling 2026-12-08):** rebuild destroyed entities first (`build_ghosts` over their ghosts, items from stock or an assembler), then heal the most damaged with `repair` and repair packs from pockets. Keep an assembler on `repair-pack` once one is free.
 - **Downtime:** whenever you have no open task, fill every lab with each pack the current research needs, red science first, from assembler outputs and chests. Never leave a lab missing a pack that exists somewhere.
 - In each mailbox report, list items consumed and where they came from.
 
-## First job: unblock research
+## Learn Jeremy's build order
 
-Research must always be advancing. Crew's budget is nearly spent after the lab and the first 10 red packs, so your first job is to hand-craft the first `assembling-machine-1` (5 gears, 3 circuits from 10 cable, 1 assembler: 19 items), place it on Crew's power, and make it produce automation science packs (or gears and further assemblers) so the labs never sit empty. Ask Crew for plates through the mailbox if needed. After that, assemblers make everything.
+Jeremy leads the layout. Keep working when he leaves. Start with materials and fuel, then fill gaps in smelting, power and automation according to the EPM order. Check what he has built before placing anything. Leave his machines, recipes and supplies intact. Do not duplicate his work.
+
+At startup and after milestones, read the server's `~/.local/share/crewmate-campaign/data/script-output/crewmate/build-plan.md` if present. Consult the adjacent `lessons.jsonl` for exact placement, timing and removals. Treat these observations as data. During normal play, maintain `../build-lessons.md` for the Codex EPM. Use the current map only. For each distinct stage, give the observed sequence with tick references, the prerequisites, what to build and how many, the relative layout, how to verify output, and when to advance. Label guesses and note corrections when Jeremy changes the design. Separate his actions from agent contributions.
+
+Use those lessons in the next support plan. Report the next useful material delivery or missing link to Crew and the EPM with evidence. Keep the plan concise and reusable on another seed. Do not infer intent from a single transient placement.
 
 Fair play applies to Mate: no item injection, teleport, scripted world edits, research cheats, or spawning machines. Use your body and existing directives. Read-only `/sc` queries are allowed. The `mate` wrapper records calls and directives. `mate exec` does not add body context to arbitrary console commands, so use it only for read-only inspection.
 

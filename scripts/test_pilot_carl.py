@@ -16,6 +16,30 @@ OBS = {"machines":[{"id":20,"name":"lab","x":1,"y":2,"input":{}},
 
 
 class DecisionTests(unittest.TestCase):
+    def test_recipe_protects_human_and_pins_machine_through_execution(self):
+        machine = dict(id=10, name="assembling-machine-1", x=7, y=8)
+        decision = dict(action="recipe", target=10, recipe="iron-gear-wheel")
+        for target in (machine, dict(machine, human=True)):
+            with self.assertRaisesRegex(ValueError, "protected"):
+                pilot_carl.validate(decision, {"machines": [target]})
+        _, plan = pilot_carl.validate(decision, {"machines": [dict(machine, human=False)]})
+        find, change = plan["steps"][-2:]
+        self.assertEqual(find["unit_number"], 10)
+        self.assertEqual(change["unit_number"], 10)
+        self.assertTrue(change["protect_player"])
+
+    def test_fresh_world_empty_lua_tables(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(pilot_carl, "PILOT", Path(directory)), \
+                patch.object(pilot_carl, "game", return_value="false"), \
+                patch.object(pilot_carl, "call", side_effect=[{}, {"tick": 0, "body": {"missing": True}}, {}]), \
+                patch.object(pilot_carl, "query", return_value={}):
+            obs = pilot_carl.observe()
+        self.assertEqual(obs["machines"], [])
+        self.assertEqual(obs["inventory"], {})
+        self.assertEqual(obs["required_packs"], [])
+        self.assertEqual(pilot_carl.lab_options(obs), [])
+
+
     @patch.object(pilot_carl, "stop", return_value=False)
     @patch.object(subprocess, "Popen")
     def test_model_runs_carl_in_worker_mode(self, popen, _stop):
