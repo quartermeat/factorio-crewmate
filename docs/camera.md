@@ -80,13 +80,32 @@ Each task runs in a separate copy of the Factorio project. Codex can investigate
 
 Click the tiled viewer to focus it. Use the mouse wheel to zoom and hold WASD to pan. Panning leaves the follow target. Click **Next** to follow the next avatar at your current zoom.
 
-### Addressing the bots
+### Talking to your crew
 
-In managed Play, type the recipient's name followed by a comma or colon in ordinary game chat. The typed line is visible in multiplayer chat. The bridge sends the selected pilot's answer privately to you.
+In managed **Play**, open ordinary game chat and type `What's holding up production?` Crew answers by default. Other players can see what you type. The replies come privately to you.
+
+Try a short conversation. Wait for each answer so the next pilot has it in context.
+
+1. `Guard, how are we doing on ammo?`
+2. `Which turret needs it most?`
+3. `Crew, what did Guard just tell us?`
+
+Naming a pilot switches the conversation. Use a comma or colon for an unambiguous switch. The listener remembers up to eight recent lines, including delivered replies. After three minutes of silence the next message starts a fresh conversation with Crew. Changing Play sessions or rolling the world back also clears the conversation.
 
 - `Crew, status` reads Crew's live character state. Status works for all four bots.
 - `Guard, which defenses need supplies?` sends a question to Guard's pilot.
 - `Mate, check iron production` sends an inspection order to Mate.
 - `Brute, start`, `Brute, pause`, and `Brute, status` control the trial loop.
 
-A queued acknowledgement means the addressed pilot has a message waiting. A subsequent named reply comes from that pilot. Unanswered requests expire after 30 minutes. Use `/epm` to address your linked coordinator.
+### Asking Crew to coordinate
+
+| What you type | What happens |
+| --- | --- |
+| `Crew, ask Guard how our walls are doing` | Crew forwards the question. Guard replies privately from its own observations. |
+| `Crew, tell Mate to inspect power` | Mate receives a supported inspection request. |
+| `Crew, what did Brute try?` | Crew can explain Brute’s current trial and last recorded result. |
+| `Crew, pause Brute` | Crew asks the game to pause Brute’s trials and reports the returned state. |
+
+Crew can pass a request on once. Guard cannot forward it again. Mate accepts a limited set of inspection and hauling requests. Crew handles broader questions about Mate using character status. Brute runs scripted trials, so Crew speaks for it. When requesting a change, name the task in the current message. A previous request in the conversation is context only.
+
+A queued acknowledgement means the pilot has a message waiting. It does not confirm that work has finished. New conversation requests expire after three minutes. Use `/epm` to address your linked coordinator.

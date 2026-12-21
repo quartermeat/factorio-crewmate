@@ -7,6 +7,7 @@ The `mate` wrapper runs this after every command, on stderr, so urgent orders ar
 one command instead of at Mate's next milestone.
 """
 from pathlib import Path
+import json
 import pilot_inbox
 import re
 import sys
@@ -36,12 +37,21 @@ def main():
             return 0
     else:
         for _, path, message in addressed:
-            if pilot_inbox.claim(path):
+            if pilot_inbox.claim(path) and pilot_inbox.current(path):
                 task = pilot_inbox.mate_instruction(message)
+                if pilot_inbox.desktop(path):
+                    if json.loads(path.read_bytes()).get("mode") != "order":
+                        pilot_inbox.answer(path, "No order authorized.")
+                        continue
                 if task:
-                    print(f"Private owner game request: {task} Reply in game using mate reply {path.stem} 'your answer'.")
+                    print(f"Private owner game request. Answer only via mate reply, never quote the request publicly: {task} Reply in game using mate reply {path.stem} 'your answer'.")
                 else:
-                    pilot_inbox.answer(path, "Ask me about iron, science, power, inventory or my current task. Try: check iron production.")
+                    # Unrestricted conversation stays out of the tool-enabled pilot.
+                    try:
+                        reply = pilot_inbox.forward(path, "crew", message, topic="mate")
+                    except (OSError, ValueError):
+                        reply = "I couldn't send that question to Crew."
+                    pilot_inbox.answer(path, reply)
     mailbox, seen = pilot / "mailbox.md", pilot / "mate.orders-seen"
     if not mailbox.exists():
         return 1

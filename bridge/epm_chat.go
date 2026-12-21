@@ -22,6 +22,7 @@ type epmLine struct {
 	Seq, Tick uint64
 	Who       *string
 	Message   string
+	Handled   bool
 	Direct    bool
 	Bot       string
 }
@@ -35,19 +36,20 @@ type epmExchange struct {
 	Reply string
 }
 type epmSession struct {
-	botDir  string
-	link    *epmLink
-	jobs    *epmQueue
-	game    *Game
-	dir     string
-	play    func(bool) (int, error)
-	last    epmFeed
-	ready   bool
-	pid     int
-	history []epmExchange
-	pending []string
-	who     string
-	busy    chan string
+	botDir       string
+	conversation botConversation
+	link         *epmLink
+	jobs         *epmQueue
+	game         *Game
+	dir          string
+	play         func(bool) (int, error)
+	last         epmFeed
+	ready        bool
+	pid          int
+	history      []epmExchange
+	pending      []string
+	who          string
+	busy         chan string
 }
 
 func runEPMChat() error {
@@ -192,7 +194,14 @@ func (s *epmSession) step() error {
 	}
 	prev := s.last
 	s.last = epmFeed{Sequence: f.Sequence, Tick: f.Tick}
-	if !s.ready || f.Sequence < prev.Sequence || f.Tick < prev.Tick || s.pid != pid {
+	rollback := f.Sequence < prev.Sequence || f.Tick < prev.Tick
+	if rollback && s.botDir != "" {
+		if err := markBotRollback(s.botDir); err != nil {
+			return err
+		}
+	}
+	if !s.ready || rollback || s.pid != pid {
+		s.conversation = botConversation{}
 		s.ready = true
 		s.pid = pid
 		s.history = nil
@@ -222,7 +231,7 @@ func (s *epmSession) step() error {
 	}
 	verified := make(map[string]bool)
 	for _, line := range f.Heard {
-		if line.Seq <= prev.Sequence || line.Seq > f.Sequence || line.Tick < prev.Tick || line.Tick > f.Tick || f.Tick-line.Tick > 300 || line.Who == nil {
+		if line.Seq <= prev.Sequence || line.Seq > f.Sequence || line.Tick < prev.Tick || line.Tick > f.Tick || f.Tick-line.Tick > 300 || line.Who == nil || line.Handled {
 			continue
 		}
 		prev.Sequence = line.Seq
@@ -272,6 +281,14 @@ func (s *epmSession) step() error {
 			}
 			go s.link.notify(id)
 			if _, err = s.private(who, "Queued for coordinator #"+id+".", false); err != nil {
+				return err
+			}
+			continue
+		}
+		// The managed owner talks directly to the pilots. Coordinator
+		// commands above and the unmanaged chat assistant stay separate.
+		if pid > 0 && s.botDir != "" {
+			if err := s.botCommand(who, "", msg); err != nil {
 				return err
 			}
 			continue

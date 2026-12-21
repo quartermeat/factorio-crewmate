@@ -1,5 +1,15 @@
 # Space Age campaign · 2026-12-17
 
+## Bridge v0.63.0 · 2026-12-21
+
+[Crew conversations](camera.md#talking-to-your-crew) run through the managed Play listener. Keep standalone chat disabled. Update the listener and both local pilots together. Mate loads the inbox helper through its existing command wrapper. No mod update or server restart is required.
+
+For local desktop sessions build the private client from `bridge` with `go build -o "$HOME/.local/bin/carl-crew" ./cmd/carl-crew`. The client and pilots must share the same pilot state directory. Desktop messages use `desktop-chat` and game messages use `bot-chat`. A detected tick or chat sequence decrease updates the shared cutoff for old requests. A reconnect alone clears the live conversation but queued requests can remain eligible until their deadline.
+
+Use `carl-crew status` for Crew’s last successful observation or `carl-crew watch` for five samples over 20 seconds. Compare tick and plan progress. A fresh snapshot alone does not establish that the task is advancing.
+
+Use `carl-crew ask 'What is holding up production?'` to ask without authorizing game actions. Use `carl-crew order 'Ask Guard to repair the wall'` only for an explicit order. Check `carl-crew read ID` with the queued ID. A record without reply text is pending. A forwarded request can have both Crew’s acknowledgement and the recipient’s answer. The desktop and in-game conversations have separate histories.
+
 ## Bridge v0.62.1 · 2026-12-21
 
 When a restored save reports a lower chat sequence, the bridge drops pending lines and history and resumes at the restored cursor. This skips old commands and preserves the first new command. The regression test uses a simulated save rollback. A restore with an equal or higher sequence remains undetectable by this check. No mod update or live restart was performed.
