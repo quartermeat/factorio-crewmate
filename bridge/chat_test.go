@@ -377,6 +377,44 @@ func TestOllamaBrainSendsTheSharedPrompt(t *testing.T) {
 	}
 }
 
+// A restored save restarts its sequence below the bridge's, and the chat in it
+// predates the restore: it must not be replayed, and the first genuinely new
+// line after the restore must still be heard.
+func TestChatSequenceRollback(t *testing.T) {
+	game := newFakeGame(
+		chatLine{Seq: 1, Who: "Jeremy", Message: "hello"},
+		chatLine{Seq: 2, Who: "Crew", Message: "crew stop"},
+		chatLine{Seq: 3, Who: "Jeremy", Message: "crew stop", Handled: true},
+		chatLine{Seq: 4, Who: "Jeremy", Message: "crew stop"},
+	)
+	brain := &fakeBrain{}
+	session := sessionFor(game, brain)
+	session.sequence = 100
+	session.history = []chatLine{{Seq: 99, Who: "Jeremy", Message: "stale history"}}
+	session.pending = []chatLine{{Seq: 100, Who: "Jeremy", Message: "crew build 5 lab"}}
+	for i := 0; i < 2; i++ {
+		if err := session.step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(game.actions) != 0 || len(game.said) != 0 || len(brain.users) != 0 {
+		t.Fatalf("restored chat was replayed: actions=%+v said=%v brain=%v", game.actions, game.said, brain.users)
+	}
+	if session.sequence != 4 || len(session.history) != 0 || len(session.pending) != 0 {
+		t.Fatalf("stale state kept after rollback: sequence=%d history=%+v pending=%+v", session.sequence, session.history, session.pending)
+	}
+
+	game.lines = append(game.lines, chatLine{Seq: 5, Who: "Jeremy", Message: "crew research"})
+	for i := 0; i < 2; i++ {
+		if err := session.step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(game.actions) != 1 || game.actions[0].Call != "job_research" || len(brain.users) != 0 {
+		t.Fatalf("fresh chat after rollback: actions=%+v brain=%v", game.actions, brain.users)
+	}
+}
+
 func TestCleanChatReply(t *testing.T) {
 	for input, want := range map[string]string{
 		"<think>hidden</think> /Hi\nthere": "Hi there",

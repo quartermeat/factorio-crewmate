@@ -1,5 +1,9 @@
 # Space Age campaign · 2026-12-17
 
+## Bridge v0.62.1 · 2026-12-21
+
+When a restored save reports a lower chat sequence, the bridge drops pending lines and history and resumes at the restored cursor. This skips old commands and preserves the first new command. The regression test uses a simulated save rollback. A restore with an equal or higher sequence remains undetectable by this check. No mod update or live restart was performed.
+
 Start the managed viewer with **Play** ready. One click connects native fullscreen Factorio directly to the dedicated server. Restore the viewer when native play ends and after a server restart. Keep the server and all three pilots running even when nobody is connected. Never stop Jeremy's own Factorio process.
 
 The managed clients share the same Steam identity. If Jeremy wants to connect manually, release just the managed client, camera overlay, desktop viewer and viewer monitor. Leave the private display stack available. On the same PC use Multiplayer → Connect to address → `127.0.0.1:34198`.

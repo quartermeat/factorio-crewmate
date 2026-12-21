@@ -128,8 +128,10 @@ func (s *chatSession) step() error {
 		return err
 	}
 	if received.Sequence < s.sequence {
-		// A newly generated world starts its sequence again at zero.
-		s.sequence, s.history, s.pending = 0, nil, nil
+		// A restored save restarts its sequence below ours. Adopt its sequence
+		// (not zero) so its pre-restore chat is not replayed on the next poll,
+		// and drop state gathered from the world that is gone.
+		s.sequence, s.history, s.pending = received.Sequence, nil, nil
 		return nil
 	}
 	s.sequence = received.Sequence
