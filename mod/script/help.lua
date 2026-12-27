@@ -50,9 +50,9 @@ local aliases = {agent="crew", where="status", who="personality", brute="brute s
   ["mate fetch"]="mate deliver", ["mate mine"]="mate deliver", ["mate bring"]="mate deliver",
   ["mate status"]="bot status", ["guard status"]="bot status", ["crew status"]="bot status", wasd="camera", zoom="camera", wheel="camera", ["crew chat"]="chat", crewmate="help"}
 local root = "crewmate_help_frame"
-local function names(rows)
+local function names(rows, column)
   local out = {}
-  for i, row in ipairs(rows) do out[i] = row[1] end
+  for i, row in ipairs(rows) do out[i] = row[column] end
   return out
 end
 
@@ -63,11 +63,9 @@ local function show(player, group, index)
     frame.auto_center = true
   else frame.clear() end
   frame.tags = {group=group}
-  frame.add{type="drop-down", name="section", items=names(groups), selected_index=group}
+  frame.add{type="drop-down", name="section", items=names(groups,1), selected_index=group}
   local rows = groups[group][2]
-  local entries = {}
-  for i,row in ipairs(rows) do entries[i] = row[2] end
-  frame.add{type="drop-down", name="topic", items=entries, selected_index=index}
+  frame.add{type="drop-down", name="topic", items=names(rows,2), selected_index=index}
   local row = rows[index]
   local label = frame.add{type="label", caption=row[3]}
   label.style.single_line = false
@@ -92,7 +90,7 @@ function Help.open(player, query)
     if player then player.print(line) else rcon.print(line) end
   end
   if query == "" and (text or not player) then
-    for _,g in ipairs(groups) do print_line(g[1] .. " — " .. table.concat(names(g[2]), ", ")) end
+    for _,g in ipairs(groups) do print_line(g[1] .. " — " .. table.concat(names(g[2],2), ", ")) end
     print_line("Details: /crew help text <topic>")
     return
   end

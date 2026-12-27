@@ -1,5 +1,9 @@
 # Space Age campaign · 2026-12-17
 
+## Bridge v0.63.1 and mod v0.19.1 · 2026-12-26
+
+`/crew help text` now lists full command syntax. The browsable guide and its examples remain available. Load the new mod on both the server and clients together. The queue fields in the daemon are unused. The chat patch and accompanying notes in `bridge/` are drafts. Do not apply the patch to this version.
+
 ## Bridge v0.63.0 · 2026-12-21
 
 [Crew conversations](camera.md#talking-to-your-crew) run through the managed Play listener. Keep standalone chat disabled. Update the listener and both local pilots together. Mate loads the inbox helper through its existing command wrapper. No mod update or server restart is required.

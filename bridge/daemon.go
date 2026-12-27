@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -19,6 +20,8 @@ type Daemon struct {
 	Directives    string
 	Personalities string
 	Interval      time.Duration
+	pendingQueue  []string
+	Mu            sync.Mutex // protects pendingQueue
 }
 
 func (d *Daemon) Run(stop <-chan struct{}) {
